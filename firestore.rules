@@ -35,7 +35,7 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'initialEditorLayout', 'createdAt', 'updatedAt'])
         && data.uid == request.auth.uid
         && data.uid == userId
         && isValidId(data.uid)
@@ -46,13 +46,14 @@ service cloud.firestore {
         && data.email.size() <= 254
         && data.photoURL is string
         && data.photoURL.size() <= 40000
+        && (!('initialEditorLayout' in data) || (data.initialEditorLayout is string && data.initialEditorLayout.size() <= 20 && data.initialEditorLayout in ['code-only', 'split']))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidSnippet(data, userId, snippetId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'html', 'css', 'js', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'title', 'html', 'css', 'js', 'mode', 'webTabs', 'python', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'html', 'css', 'js', 'mode', 'webTabs', 'python', 'isLocked', 'lockPasswordHash', 'createdAt', 'updatedAt'])
         && data.id == snippetId
         && isValidId(data.id)
         && data.ownerId == request.auth.uid
@@ -70,11 +71,14 @@ service cloud.firestore {
         && (!('mode' in data) || (data.mode is string && data.mode in ['web', 'python']))
         && (!('webTabs' in data) || (data.webTabs is list && data.webTabs.size() >= 1 && data.webTabs.size() <= 3 && data.webTabs.hasOnly(['html', 'css', 'js'])))
         && (!('python' in data) || (data.python is string && data.python.size() <= 200000))
+        && (!('isLocked' in data) || data.isLocked is bool)
+        && (!('lockPasswordHash' in data) || (data.lockPasswordHash is string && data.lockPasswordHash.size() <= 200))
+        && (!('lockPasswordHash' in data) || data.lockPasswordHash.size() == 0 || (('isLocked' in data) && data.isLocked == true))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // --- Private User Profiles ---
+    // --- Private User Profiles (contains PII email) ---
     match /users/{userId} {
       allow get: if isVerified() && isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -93,7 +97,10 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'accountCode', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['initialEditorLayout', 'updatedAt'])
+        );
 
       allow delete: if false;
 
@@ -128,14 +135,26 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'html', 'css', 'js', 'mode', 'webTabs', 'python', 'updatedAt']);
+          && (
+            // Action 1: Update unlocked snippet code/title
+            (
+              (!('isLocked' in existing()) || existing().isLocked != true)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'html', 'css', 'js', 'mode', 'webTabs', 'python', 'updatedAt'])
+            )
+            // Action 2: Lock or unlock snippet (cannot alter code/title in the same write)
+            || (
+              incoming().diff(existing()).affectedKeys().hasOnly(['isLocked', 'lockPasswordHash', 'updatedAt'])
+            )
+          );
 
         allow delete: if isVerified()
           && isOwner(userId)
           && isValidId(userId)
           && isValidId(snippetId)
-          && existing().ownerId == request.auth.uid;
+          && existing().ownerId == request.auth.uid
+          && (!('isLocked' in existing()) || existing().isLocked != true);
       }
+
     }
   }
 }

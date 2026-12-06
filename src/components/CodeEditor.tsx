@@ -7,9 +7,14 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Lock,
+  Minimize2,
   Plus,
   Search,
+  Split,
   Trash2,
+  Unlock,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -39,6 +44,8 @@ import {
 } from '../utils/autocomplete';
 import {tokenizeCode} from '../utils/syntaxHighlight';
 import {SyntaxTokenType, getSyntaxTheme} from '../utils/syntaxThemes';
+import {useAnimatedPresence} from '../utils/useAnimatedPresence';
+import {useSlidingIndicator} from '../utils/useSlidingIndicator';
 import {AutocompletePopup} from './AutocompletePopup';
 import {ColorPalettePopover} from './ColorPalettePopover';
 
@@ -54,11 +61,19 @@ interface CodeEditorProps {
   syntaxTheme: SyntaxThemeId;
   appTheme: 'light' | 'dark';
   shortcuts: ShortcutMap;
+  portugueseMode?: boolean;
   allowGlobalFindShortcut?: boolean;
+  isLocked?: boolean;
+  isFocusMode?: boolean;
+  onExitFocusMode?: () => void;
+  onToggleLock?: () => void;
   onTabChange: (tab: LanguageTab) => void;
   onRemoveWebTab: (tab: WebTab) => void;
   onRestoreWebTab: (tab: WebTab) => void;
   onChangeCode: (tab: LanguageTab, value: string) => void;
+  onFormatCode?: () => void;
+  canSplitHtml?: boolean;
+  onSplitHtmlCode?: () => void;
   onSaveShortcut: () => void;
   onRunShortcut: () => void;
 }
@@ -73,6 +88,12 @@ const PLACEHOLDERS: Record<LanguageTab, string> = {
   html: '<!-- Escreva a estrutura HTML aqui -->',
   css: '/* Escreva os estilos CSS aqui */',
   js: '// Escreva a lógica JavaScript aqui',
+};
+
+const PT_PLACEHOLDERS: Record<LanguageTab, string> = {
+  html: '<!-- Escreva HTML em português (ex.: <caixa>, <título>, <botão>) -->',
+  css: '/* Escreva CSS em português (ex.: cor:, cor-fundo:, exibição: flexível;) */',
+  js: '// Escreva JS em português (ex.: constante, função, se, mostrar(...))',
 };
 
 interface PickerTarget {
@@ -98,11 +119,19 @@ export function CodeEditor({
   syntaxTheme,
   appTheme,
   shortcuts,
+  portugueseMode = false,
   allowGlobalFindShortcut = true,
+  isLocked = false,
+  isFocusMode = false,
+  onExitFocusMode,
+  onToggleLock,
   onTabChange,
   onRemoveWebTab,
   onRestoreWebTab,
   onChangeCode,
+  onFormatCode,
+  canSplitHtml = false,
+  onSplitHtmlCode,
   onSaveShortcut,
   onRunShortcut,
 }: CodeEditorProps) {
@@ -146,6 +175,8 @@ export function CodeEditor({
   activeTabRef.current = effectiveTab;
   const htmlRef = useRef(html);
   htmlRef.current = html;
+  const portugueseModeRef = useRef(portugueseMode);
+  portugueseModeRef.current = portugueseMode;
   const pickerTargetRef = useRef<PickerTarget | null>(pickerTarget);
   pickerTargetRef.current = pickerTarget;
   const autocompleteRef = useRef(autocomplete);
@@ -170,6 +201,11 @@ export function CodeEditor({
     prevTabRef.current = effectiveTab;
   }, [effectiveTab]);
 
+  const diagnosticsPresence = useAnimatedPresence(
+    diagnostics.length > 0 && showDiagnostics,
+    235
+  );
+
   useEffect(() => {
     setPickerTarget(null);
     setAutocomplete(null);
@@ -180,6 +216,11 @@ export function CodeEditor({
     if (!currentCode) return 1;
     return currentCode.split('\n').length;
   }, [currentCode]);
+
+  const tabIndicator = useSlidingIndicator<LanguageTab>(
+    effectiveTab,
+    `${webTabs.join(',')}-${isLocked ? '1' : '0'}-${diagnostics.length > 0 ? '1' : '0'}`
+  );
 
   const charCount = currentCode.length;
 
@@ -192,6 +233,11 @@ export function CodeEditor({
     [html, css, js]
   );
 
+  const lastNonEmptyDiagnosticsRef = useRef<CodeDiagnostic[]>(diagnostics);
+  if (diagnostics.length > 0) {
+    lastNonEmptyDiagnosticsRef.current = diagnostics;
+  }
+
   const diagnosticsByTab = useMemo(() => {
     const grouped: Record<LanguageTab, CodeDiagnostic[]> = {
       html: [],
@@ -199,12 +245,20 @@ export function CodeEditor({
       js: [],
     };
     for (const item of diagnostics) {
-      grouped[item.tab].push(item);
+      grouped[item.tab]?.push(item);
     }
     return grouped;
   }, [diagnostics]);
 
   const currentTabDiagnostics = diagnosticsByTab[effectiveTab];
+
+  const panelDiagnostics =
+    diagnostics.length > 0 ? diagnostics : lastNonEmptyDiagnosticsRef.current;
+  const panelTabDiagnostics = useMemo(
+    () => panelDiagnostics.filter((item) => item.tab === effectiveTab),
+    [panelDiagnostics, effectiveTab]
+  );
+  const firstPanelDiagnostic = panelDiagnostics[0];
 
   const lineSeverityMap = useMemo(() => {
     const map = new Map<number, 'error' | 'warning'>();
@@ -369,7 +423,7 @@ export function CodeEditor({
   );
 
   const handleReplaceCurrent = () => {
-    if (safeActiveMatchIndex === -1 || !searchMatches[safeActiveMatchIndex]) return;
+    if (isLocked || safeActiveMatchIndex === -1 || !searchMatches[safeActiveMatchIndex]) return;
     const match = searchMatches[safeActiveMatchIndex];
     const updated =
       currentCode.slice(0, match.start) + replaceQuery + currentCode.slice(match.end);
@@ -377,7 +431,7 @@ export function CodeEditor({
   };
 
   const handleReplaceAll = () => {
-    if (searchMatches.length === 0) return;
+    if (isLocked || searchMatches.length === 0) return;
     let updated = '';
     let last = 0;
     for (const m of searchMatches) {
@@ -421,8 +475,8 @@ export function CodeEditor({
   );
 
   const syntaxTokens = useMemo(
-    () => tokenizeCode(currentCode, effectiveTab),
-    [currentCode, effectiveTab]
+    () => tokenizeCode(currentCode, effectiveTab, portugueseMode),
+    [currentCode, effectiveTab, portugueseMode]
   );
 
   const mirrorSegments = useMemo(() => {
@@ -593,7 +647,8 @@ export function CodeEditor({
         code,
         pos,
         htmlRef.current,
-        manual
+        manual,
+        portugueseModeRef.current
       );
       if (!result || result.items.length === 0) {
         setAutocomplete(null);
@@ -645,6 +700,7 @@ export function CodeEditor({
     lineMatches: ParsedColorMatch[],
     event: React.MouseEvent<HTMLButtonElement>
   ) => {
+    if (isLocked) return;
     setAutocomplete(null);
     const rect = event.currentTarget.getBoundingClientRect();
     const preferred =
@@ -669,6 +725,7 @@ export function CodeEditor({
   };
 
   const handlePaletteColorChange = (colorCode: string, rgba: RgbaColor) => {
+    if (isLocked) return;
     const target = pickerTargetRef.current;
     if (!target || target.tab !== activeTabRef.current) return;
     setLastChosenColor(rgba);
@@ -769,6 +826,19 @@ export function CodeEditor({
       event.nativeEvent.stopPropagation();
       setAutocomplete(null);
       onRunShortcut();
+      return;
+    }
+
+    if (onFormatCode && matchesShortcut(event.nativeEvent, shortcuts.formatCode)) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      setAutocomplete(null);
+      onFormatCode();
+      return;
+    }
+
+    if (isLocked) {
       return;
     }
 
@@ -931,11 +1001,22 @@ export function CodeEditor({
       : 'anim-tab-prev-b'
     : '';
 
+  const waterSweepClass = switchAnim
+    ? switchAnim.kind === 'next'
+      ? switchAnim.parity === 0
+        ? 'anim-water-sweep-next-a'
+        : 'anim-water-sweep-next-b'
+      : switchAnim.parity === 0
+      ? 'anim-water-sweep-prev-a'
+      : 'anim-water-sweep-prev-b'
+    : '';
+
   return (
     <section
       aria-label="Editor de código"
+      data-editor-surface={editorScheme.isDark ? 'dark' : 'light'}
       style={{backgroundColor: editorScheme.bg}}
-      className="flex flex-col h-full min-h-0 transition-colors duration-200"
+      className="@container flex flex-col h-full min-h-0 overflow-hidden transition-colors duration-200"
     >
       <div
         style={{
@@ -943,35 +1024,60 @@ export function CodeEditor({
           borderColor: editorScheme.border,
           color: editorScheme.mutedText,
         }}
-        className="h-12 sm:h-11 shrink-0 px-3 sm:px-4 border-b flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-200"
+        className="min-h-11 shrink-0 px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0 max-w-full overflow-hidden transition-colors duration-200"
       >
         <div
+          ref={tabIndicator.containerRef}
           role="tablist"
           aria-label="Linguagens"
-          className="anim-tabbar-in flex items-center gap-1 min-w-0 overflow-x-auto"
+          className="anim-tabbar-in relative flex items-center gap-1.5 min-w-0 max-w-full"
         >
+          {tabIndicator.hasIndicator && (
+            <span
+              aria-hidden="true"
+              style={{
+                ...tabIndicator.indicatorStyle,
+                backgroundColor: editorScheme.activeTabBg,
+                borderColor: editorScheme.border,
+              }}
+              className="pointer-events-none absolute top-0 left-0 rounded-md border shadow-xs"
+            />
+          )}
           {enabledWebTabs.map((tab) => {
             const isActive = effectiveTab === tab.id;
             const count = lineCounts[tab.id];
             const tabIssues = diagnosticsByTab[tab.id];
             const hasError = tabIssues.some((item) => item.severity === 'error');
+            const langAccentClass =
+              tab.id === 'html'
+                ? editorScheme.isDark
+                  ? 'text-orange-400'
+                  : 'text-orange-600'
+                : tab.id === 'css'
+                ? editorScheme.isDark
+                  ? 'text-sky-400'
+                  : 'text-sky-600'
+                : editorScheme.isDark
+                ? 'text-amber-400'
+                : 'text-amber-600';
             return (
               <div
                 key={tab.id}
+                ref={tabIndicator.registerItem(tab.id)}
                 style={
-                  isActive
+                  isActive && !tabIndicator.hasIndicator
                     ? {
                         backgroundColor: editorScheme.activeTabBg,
                         color: editorScheme.activeTabText,
                         borderColor: editorScheme.border,
                       }
                     : {
-                        color: editorScheme.mutedText,
+                        color: isActive ? editorScheme.activeTabText : editorScheme.mutedText,
                         borderColor: 'transparent',
                       }
                 }
-                className={`anim-chip-in inline-flex items-center rounded-md transition-all duration-150 whitespace-nowrap shrink-0 border ${
-                  isActive ? 'shadow-xs' : 'hover:opacity-90'
+                className={`anim-chip-in relative z-10 inline-flex items-center rounded-md transition-[color,opacity] duration-200 whitespace-nowrap border ${
+                  isActive ? '' : 'hover:opacity-90'
                 }`}
               >
                 <button
@@ -979,16 +1085,21 @@ export function CodeEditor({
                   type="button"
                   aria-selected={isActive}
                   onClick={() => onTabChange(tab.id)}
+                  data-tooltip={`Abrir código ${tab.label}`}
                   className={`py-1.5 text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-opacity duration-150 active:opacity-80 ${
-                    enabledWebTabs.length > 1
-                      ? 'pl-2.5 sm:pl-3 pr-1'
-                      : 'px-2.5 sm:px-3'
+                    enabledWebTabs.length > 1 ? 'pl-3 pr-1' : 'px-3'
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`font-mono text-[10px] font-bold ${langAccentClass}`}
+                  >
+                    {tab.id === 'html' ? '<>' : tab.id === 'css' ? '#' : '()'}
+                  </span>
                   {tab.shortLabel ? (
                     <>
-                      <span className="sm:hidden">{tab.shortLabel}</span>
-                      <span className="hidden sm:inline">{tab.label}</span>
+                      <span className="@[480px]:hidden">{tab.shortLabel}</span>
+                      <span className="hidden @[480px]:inline">{tab.label}</span>
                     </>
                   ) : (
                     <span>{tab.label}</span>
@@ -1011,7 +1122,7 @@ export function CodeEditor({
                     count > 0 && (
                       <span
                         style={{color: editorScheme.gutterText}}
-                        className="hidden sm:inline font-mono text-[11px] tabular-nums"
+                        className="hidden @[600px]:inline font-mono text-[11px] tabular-nums"
                       >
                         {count}
                       </span>
@@ -1019,11 +1130,11 @@ export function CodeEditor({
                   )}
                 </button>
 
-                {enabledWebTabs.length > 1 && (
+                {enabledWebTabs.length > 1 && !isLocked && (
                   <button
                     type="button"
                     onClick={() => onRemoveWebTab(tab.id)}
-                    title={`Apagar ${tab.label} deste projeto`}
+                    data-tooltip={`Apagar aba ${tab.label} deste projeto`}
                     aria-label={`Apagar ${tab.label} deste projeto`}
                     className={`mr-1 p-0.5 rounded transition-all duration-150 active:scale-90 cursor-pointer ${
                       editorScheme.isDark
@@ -1038,20 +1149,20 @@ export function CodeEditor({
             );
           })}
 
-          {removedWebTabs.length > 0 && (
+          {removedWebTabs.length > 0 && !isLocked && (
             <div className="flex items-center gap-1 pl-0.5 shrink-0">
               {removedWebTabs.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => onRestoreWebTab(tab.id)}
-                  title={`Trazer ${tab.label} de volta ao projeto`}
+                  data-tooltip={`Adicionar aba ${tab.label} de volta ao projeto`}
                   aria-label={`Trazer ${tab.label} de volta ao projeto`}
                   style={{
                     borderColor: editorScheme.border,
                     color: editorScheme.mutedText,
                   }}
-                  className={`anim-chip-in inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-medium rounded-md border border-dashed transition-all duration-150 active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`anim-chip-in inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-dashed transition-all duration-150 active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer ${
                     editorScheme.isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'
                   }`}
                 >
@@ -1063,13 +1174,107 @@ export function CodeEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1 max-w-full min-w-0">
+          {onToggleLock && (
+            <button
+              type="button"
+              onClick={onToggleLock}
+              aria-pressed={isLocked}
+              data-tooltip={
+                isLocked
+                  ? `Abrir cadeado do código (${formatShortcutText(shortcuts.toggleLock)})`
+                  : `Trancar código com cadeado (${formatShortcutText(shortcuts.toggleLock)})`
+              }
+              aria-label={isLocked ? 'Abrir cadeado do código' : 'Trancar código com cadeado'}
+              style={
+                isLocked
+                  ? {
+                      color: editorScheme.isDark ? '#fbbf24' : '#b45309',
+                      backgroundColor: editorScheme.isDark
+                        ? 'rgba(245, 158, 11, 0.16)'
+                        : 'rgba(245, 158, 11, 0.14)',
+                    }
+                  : {color: editorScheme.mutedText}
+              }
+              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+                isLocked
+                  ? ''
+                  : editorScheme.isDark
+                  ? 'hover:bg-white/10 hover:text-amber-300'
+                  : 'hover:bg-black/5 hover:text-amber-700'
+              }`}
+            >
+              {isLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden @[780px]:inline">Trancado</span>
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden @[780px]:inline">Trancar</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {onFormatCode && (
+            <button
+              type="button"
+              onClick={onFormatCode}
+              disabled={!currentCode.trim() || isLocked}
+              data-tooltip={`Auto-formatar código (${formatShortcutText(shortcuts.formatCode)})`}
+              aria-label={`Auto-formatar código (${formatShortcutText(shortcuts.formatCode)})`}
+              style={{color: editorScheme.mutedText}}
+              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+                editorScheme.isDark
+                  ? 'hover:bg-white/10 hover:text-white'
+                  : 'hover:bg-black/5 hover:text-neutral-900'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden @[780px]:inline">Formatar</span>
+            </button>
+          )}
+
+          {onSplitHtmlCode && webTabs.includes('html') && (
+            <button
+              type="button"
+              onClick={onSplitHtmlCode}
+              disabled={!html.trim() || isLocked}
+              data-tooltip={`Separar código único em HTML, CSS e JS (${formatShortcutText(shortcuts.splitHtml)})`}
+              aria-label="Separar código único em HTML, CSS e JS"
+              style={
+                canSplitHtml && html.trim() && !isLocked
+                  ? {
+                      color: editorScheme.isDark ? '#38bdf8' : '#0284c7',
+                      backgroundColor: editorScheme.isDark
+                        ? 'rgba(56, 189, 248, 0.14)'
+                        : 'rgba(2, 132, 199, 0.1)',
+                    }
+                  : {color: editorScheme.mutedText}
+              }
+              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+                canSplitHtml && html.trim() && !isLocked
+                  ? editorScheme.isDark
+                    ? 'hover:bg-sky-400/20'
+                    : 'hover:bg-sky-500/15'
+                  : editorScheme.isDark
+                  ? 'hover:bg-white/10 hover:text-white'
+                  : 'hover:bg-black/5 hover:text-neutral-900'
+              }`}
+            >
+              <Split className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden @[780px]:inline">Separar</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => (isSearchOpen ? closeSearchBar() : openSearchBar(false))}
+            data-tooltip={`Buscar no código (${formatShortcutText(shortcuts.find)})`}
             aria-label="Buscar no código"
             aria-expanded={isSearchOpen}
-            title={`Buscar no código (${formatShortcutText(shortcuts.find)})`}
             style={
               isSearchOpen
                 ? {
@@ -1078,7 +1283,7 @@ export function CodeEditor({
                   }
                 : {color: editorScheme.mutedText}
             }
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
               isSearchOpen
                 ? ''
                 : editorScheme.isDark
@@ -1087,14 +1292,16 @@ export function CodeEditor({
             }`}
           >
             <Search className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Buscar</span>
+            <span className="hidden @[780px]:inline">Buscar</span>
           </button>
 
           <button
             type="button"
             onClick={handleCopy}
+            data-tooltip={copied ? 'Código copiado' : `Copiar código ${effectiveTab.toUpperCase()}`}
+            aria-label={copied ? 'Código copiado' : 'Copiar código'}
             style={{color: editorScheme.mutedText}}
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
               editorScheme.isDark
                 ? 'hover:bg-white/10 hover:text-white'
                 : 'hover:bg-black/5 hover:text-neutral-900'
@@ -1108,34 +1315,103 @@ export function CodeEditor({
                   }`}
                   aria-hidden="true"
                 />
-                <span>Copiado</span>
+                <span className="hidden @[780px]:inline">Copiado</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Copiar</span>
+                <span className="hidden @[780px]:inline">Copiar</span>
               </>
             )}
           </button>
 
           <button
             type="button"
-            onClick={() => onChangeCode(effectiveTab, '')}
-            disabled={!currentCode}
-            aria-label="Limpar código da aba atual"
-            title="Limpar"
+            onClick={() => {
+              if (!isLocked) onChangeCode(effectiveTab, '');
+            }}
+            disabled={!currentCode || isLocked}
+            data-tooltip={
+              isLocked
+                ? 'Código trancado — abra o cadeado para limpar'
+                : 'Limpar código da aba atual'
+            }
+            aria-label={
+              isLocked
+                ? 'Código trancado — abra o cadeado para limpar'
+                : 'Limpar código da aba atual'
+            }
             style={{color: editorScheme.mutedText}}
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
               editorScheme.isDark
                 ? 'hover:text-red-400 hover:bg-white/10'
                 : 'hover:text-red-600 hover:bg-black/5'
             }`}
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Limpar</span>
+            <span className="hidden @[780px]:inline">Limpar</span>
           </button>
+
+          {isFocusMode && onExitFocusMode && (
+            <>
+              <span
+                aria-hidden="true"
+                style={{backgroundColor: editorScheme.border}}
+                className="h-4 w-px mx-0.5 shrink-0"
+              />
+
+              <button
+                type="button"
+                onClick={onExitFocusMode}
+                data-tooltip={`Sair do modo foco (${formatShortcutText(shortcuts.toggleFullscreen)} ou Esc)`}
+                aria-label="Sair do modo foco"
+                style={{color: editorScheme.mutedText}}
+                className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[860px]:h-auto @[860px]:w-auto @[860px]:px-2.5 @[860px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+                  editorScheme.isDark
+                    ? 'hover:bg-white/10 hover:text-white'
+                    : 'hover:bg-black/5 hover:text-neutral-900'
+                }`}
+              >
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden @[860px]:inline">Sair do foco</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {isLocked && (
+        <div
+          role="status"
+          style={{
+            backgroundColor: editorScheme.isDark
+              ? 'rgba(245, 158, 11, 0.1)'
+              : 'rgba(254, 243, 199, 0.7)',
+            borderColor: editorScheme.border,
+            color: editorScheme.isDark ? '#fcd34d' : '#92400e',
+          }}
+          className="anim-slide-down shrink-0 px-3 sm:px-4 py-1.5 border-b flex items-center justify-between gap-2 text-[11px]"
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-medium">
+            <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              Cadeado fechado · Protegido contra exclusão ou edição acidental
+            </span>
+          </span>
+          {onToggleLock && (
+            <button
+              type="button"
+              onClick={onToggleLock}
+              data-tooltip="Destrancar código para voltar a editar"
+              className={`shrink-0 px-2 py-0.5 rounded font-semibold underline cursor-pointer transition-opacity hover:opacity-80 whitespace-nowrap ${
+                editorScheme.isDark ? 'text-amber-300' : 'text-amber-900'
+              }`}
+            >
+              Abrir cadeado
+            </button>
+          )}
+        </div>
+      )}
 
       {isSearchOpen && (
         <div
@@ -1152,14 +1428,14 @@ export function CodeEditor({
             <button
               type="button"
               onClick={() => setShowReplace((prev) => !prev)}
-              aria-label={showReplace ? 'Ocultar substituição' : 'Mostrar substituição'}
-              title={
+              data-tooltip={
                 showReplace
-                  ? 'Ocultar substituir'
-                  : `Substituir (${formatShortcutText(shortcuts.replace)})`
+                  ? 'Ocultar substituição'
+                  : `Mostrar substituição (${formatShortcutText(shortcuts.replace)})`
               }
+              aria-label={showReplace ? 'Ocultar substituição' : 'Mostrar substituição'}
               style={{color: editorScheme.mutedText}}
-              className={`p-1 rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+              className={`min-h-8 min-w-8 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
                 editorScheme.isDark
                   ? 'hover:text-white hover:bg-white/10'
                   : 'hover:text-neutral-900 hover:bg-black/5'
@@ -1189,17 +1465,19 @@ export function CodeEditor({
                   } else if (e.key === 'Escape') {
                     e.preventDefault();
                     e.stopPropagation();
+                    e.nativeEvent.stopPropagation();
                     closeSearchBar();
                   }
                 }}
                 placeholder="Buscar no código..."
+                data-tooltip="Texto para buscar"
                 aria-label="Texto para buscar"
                 style={{
                   backgroundColor: editorScheme.bg,
                   borderColor: editorScheme.border,
                   color: editorScheme.text,
                 }}
-                className="w-full min-w-0 pl-2.5 pr-8 py-1 text-xs font-mono border rounded-md focus:outline-none"
+                className="w-full min-w-0 pl-2.5 pr-8 py-1.5 sm:py-1 text-xs font-mono border rounded-md focus:outline-none"
               />
               <button
                 type="button"
@@ -1208,7 +1486,8 @@ export function CodeEditor({
                   setActiveMatchIndex(0);
                 }}
                 aria-pressed={matchCase}
-                title="Diferenciar maiúsculas de minúsculas"
+                data-tooltip="Diferenciar maiúsculas de minúsculas"
+                aria-label="Diferenciar maiúsculas de minúsculas"
                 style={
                   matchCase
                     ? {
@@ -1217,7 +1496,7 @@ export function CodeEditor({
                       }
                     : {color: editorScheme.mutedText}
                 }
-                className="absolute right-1 px-1 py-0.5 text-[10px] font-mono font-semibold rounded transition-colors cursor-pointer"
+                className="absolute right-1 min-h-6 min-w-6 sm:min-h-0 sm:min-w-0 px-1 py-0.5 text-[10px] font-mono font-semibold rounded transition-colors cursor-pointer"
               >
                 Aa
               </button>
@@ -1238,10 +1517,10 @@ export function CodeEditor({
               type="button"
               onClick={() => goToMatch(-1)}
               disabled={searchMatches.length === 0}
+              data-tooltip="Resultado anterior (Shift + Enter)"
               aria-label="Resultado anterior"
-              title="Anterior (Shift + Enter)"
               style={{color: editorScheme.mutedText}}
-              className={`p-1 disabled:opacity-35 disabled:pointer-events-none rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+              className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 disabled:opacity-35 disabled:pointer-events-none rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
                 editorScheme.isDark
                   ? 'hover:text-white hover:bg-white/10'
                   : 'hover:text-neutral-900 hover:bg-black/5'
@@ -1254,10 +1533,10 @@ export function CodeEditor({
               type="button"
               onClick={() => goToMatch(1)}
               disabled={searchMatches.length === 0}
+              data-tooltip="Próximo resultado (Enter)"
               aria-label="Próximo resultado"
-              title="Próximo (Enter)"
               style={{color: editorScheme.mutedText}}
-              className={`p-1 disabled:opacity-35 disabled:pointer-events-none rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+              className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 disabled:opacity-35 disabled:pointer-events-none rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
                 editorScheme.isDark
                   ? 'hover:text-white hover:bg-white/10'
                   : 'hover:text-neutral-900 hover:bg-black/5'
@@ -1269,10 +1548,10 @@ export function CodeEditor({
             <button
               type="button"
               onClick={closeSearchBar}
+              data-tooltip="Fechar busca (Esc)"
               aria-label="Fechar busca"
-              title="Fechar (Esc)"
               style={{color: editorScheme.mutedText}}
-              className={`p-1 rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+              className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
                 editorScheme.isDark
                   ? 'hover:text-white hover:bg-white/10'
                   : 'hover:text-neutral-900 hover:bg-black/5'
@@ -1283,7 +1562,7 @@ export function CodeEditor({
           </div>
 
           {showReplace && (
-            <div className="anim-collapse-in flex items-center gap-1.5 pl-6 min-w-0">
+            <div className="anim-collapse-in flex flex-col sm:flex-row sm:items-center gap-1.5 sm:pl-6 min-w-0">
               <input
                 type="text"
                 value={replaceQuery}
@@ -1295,52 +1574,69 @@ export function CodeEditor({
                   } else if (e.key === 'Escape') {
                     e.preventDefault();
                     e.stopPropagation();
+                    e.nativeEvent.stopPropagation();
                     closeSearchBar();
                   }
                 }}
                 placeholder="Substituir por..."
+                data-tooltip="Texto de substituição"
                 aria-label="Texto para substituir"
                 style={{
                   backgroundColor: editorScheme.bg,
                   borderColor: editorScheme.border,
                   color: editorScheme.text,
                 }}
-                className="flex-1 min-w-0 px-2.5 py-1 text-xs font-mono border rounded-md focus:outline-none"
+                className="flex-1 min-w-0 h-10 sm:h-auto px-2.5 py-1.5 sm:py-1 text-xs font-mono border rounded-md focus:outline-none"
               />
-              <button
-                type="button"
-                onClick={handleReplaceCurrent}
-                disabled={searchMatches.length === 0}
-                style={{
-                  backgroundColor: editorScheme.bg,
-                  borderColor: editorScheme.border,
-                  color: editorScheme.text,
-                }}
-                className="px-2.5 py-1 text-xs font-medium rounded-md border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Substituir
-              </button>
-              <button
-                type="button"
-                onClick={handleReplaceAll}
-                disabled={searchMatches.length === 0}
-                style={{
-                  backgroundColor: editorScheme.bg,
-                  borderColor: editorScheme.border,
-                  color: editorScheme.text,
-                }}
-                className="px-2.5 py-1 text-xs font-medium rounded-md border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Todas
-              </button>
+              <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleReplaceCurrent}
+                  disabled={isLocked || searchMatches.length === 0}
+                  data-tooltip="Substituir ocorrência atual"
+                  style={{
+                    backgroundColor: editorScheme.bg,
+                    borderColor: editorScheme.border,
+                    color: editorScheme.text,
+                  }}
+                  className="h-10 sm:h-auto px-2.5 py-1 text-xs font-medium rounded-md border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer text-center"
+                >
+                  Substituir
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReplaceAll}
+                  disabled={isLocked || searchMatches.length === 0}
+                  data-tooltip="Substituir todas as ocorrências"
+                  style={{
+                    backgroundColor: editorScheme.bg,
+                    borderColor: editorScheme.border,
+                    color: editorScheme.text,
+                  }}
+                  className="h-10 sm:h-auto px-2.5 py-1 text-xs font-medium rounded-md border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer text-center"
+                >
+                  Todas
+                </button>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      <div
-        className={`relative flex-1 min-h-0 flex overflow-hidden ${switchAnimClass}`}
-      >
+      <div className="relative flex-1 min-h-0 flex overflow-hidden">
+        {waterSweepClass && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20 ${waterSweepClass} ${
+              editorScheme.isDark
+                ? 'bg-gradient-to-r from-transparent via-sky-300/12 to-transparent'
+                : 'bg-gradient-to-r from-transparent via-sky-500/12 to-transparent'
+            }`}
+          />
+        )}
+        <div
+          className={`relative flex-1 min-h-0 flex overflow-hidden ${switchAnimClass}`}
+        >
         <div
           ref={gutterRef}
           style={{
@@ -1348,7 +1644,7 @@ export function CodeEditor({
             borderColor: editorScheme.border,
             color: editorScheme.gutterText,
           }}
-          className="w-13 sm:w-16 shrink-0 pt-4 pb-10 pr-2 sm:pr-2.5 pl-1.5 text-right font-mono text-[13px] leading-[22px] select-none overflow-hidden border-r tabular-nums transition-colors duration-200"
+          className="w-16 shrink-0 pt-4 pb-10 pr-2.5 pl-1.5 text-right font-mono text-[13px] leading-[22px] select-none overflow-hidden border-r tabular-nums transition-colors duration-200"
         >
           {Array.from({length: lineCount}, (_, index) => {
             const lineNum = index + 1;
@@ -1359,7 +1655,6 @@ export function CodeEditor({
             return (
               <div
                 key={index}
-                title={lineMessages ? lineMessages.join('\n') : undefined}
                 className={`h-[22px] flex items-center justify-end gap-1.5 rounded-l-sm pr-0.5 ${
                   severity === 'error'
                     ? editorScheme.isDark
@@ -1375,11 +1670,12 @@ export function CodeEditor({
                 {firstColor && (
                   <button
                     type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => openColorPickerForLine(lineColors!, e)}
-                    title={
+                    data-tooltip={
                       firstColor.isPending
-                        ? 'Escolher cor na paleta'
-                        : `Cor: ${firstColor.raw} (clique para mudar)`
+                        ? `Escolher cor para a linha ${lineNum}`
+                        : `Mudar cor da linha ${lineNum}`
                     }
                     aria-label={
                       firstColor.isPending
@@ -1496,7 +1792,9 @@ export function CodeEditor({
           <textarea
             ref={textareaRef}
             value={currentCode}
+            readOnly={isLocked}
             onChange={(e) => {
+              if (isLocked) return;
               if (typingSoundEnabled && !soundPlayedInKeyDownRef.current) {
                 playKeystrokeSound(typingSoundVolume);
               }
@@ -1522,10 +1820,12 @@ export function CodeEditor({
             autoComplete="off"
             autoCorrect="off"
             aria-label={`Código ${effectiveTab.toUpperCase()}`}
-            placeholder={PLACEHOLDERS[effectiveTab]}
+            placeholder={
+              portugueseMode ? PT_PLACEHOLDERS[effectiveTab] : PLACEHOLDERS[effectiveTab]
+            }
             style={
               {
-                caretColor: editorScheme.caret,
+                caretColor: isLocked ? 'transparent' : editorScheme.caret,
                 '--treks-editor-selection': editorScheme.selectionBg,
                 '--treks-editor-placeholder': editorScheme.mutedText,
               } as React.CSSProperties
@@ -1533,9 +1833,10 @@ export function CodeEditor({
             className="treks-code-input relative z-10 w-full h-full resize-none py-4 px-3 sm:px-4 bg-transparent font-mono text-[13.5px] leading-[22px] text-transparent focus:outline-none overflow-auto whitespace-pre"
           />
         </div>
+        </div>
       </div>
 
-      {diagnostics.length > 0 && showDiagnostics && (
+      {diagnosticsPresence.shouldRender && (
         <div
           role="region"
           aria-label="Avisos de código"
@@ -1543,32 +1844,47 @@ export function CodeEditor({
             backgroundColor: editorScheme.chromeBg,
             borderColor: editorScheme.border,
           }}
-          className="anim-slide-up max-h-32 shrink-0 border-t overflow-y-auto divide-y divide-black/5 dark:divide-white/5"
+          className={`${
+            diagnosticsPresence.state === 'closing'
+              ? 'anim-console-out pointer-events-none'
+              : 'anim-slide-up'
+          } max-h-32 shrink-0 border-t overflow-y-auto divide-y divide-black/5 dark:divide-white/5`}
         >
-          {currentTabDiagnostics.length === 0 ? (
+          {panelTabDiagnostics.length === 0 ? (
             <div
               style={{color: editorScheme.mutedText}}
               className="px-3 sm:px-4 py-2 text-xs flex items-center justify-between gap-2"
             >
-              <span>
-                Sem avisos nesta aba. Há {diagnostics.length}{' '}
-                {diagnostics.length === 1 ? 'aviso em outra aba' : 'avisos em outras abas'}.
-              </span>
-              <button
-                type="button"
-                onClick={() => onTabChange(diagnostics[0].tab)}
-                style={{color: editorScheme.text}}
-                className="font-medium underline cursor-pointer shrink-0"
-              >
-                Ver em {diagnostics[0].tab.toUpperCase()}
-              </button>
+              {firstPanelDiagnostic ? (
+                <>
+                  <span>
+                    Sem avisos nesta aba. Há {panelDiagnostics.length}{' '}
+                    {panelDiagnostics.length === 1
+                      ? 'aviso em outra aba'
+                      : 'avisos em outras abas'}
+                    .
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onTabChange(firstPanelDiagnostic.tab)}
+                    data-tooltip={`Ir para a aba ${firstPanelDiagnostic.tab.toUpperCase()}`}
+                    style={{color: editorScheme.text}}
+                    className="font-medium underline cursor-pointer shrink-0"
+                  >
+                    Ver em {firstPanelDiagnostic.tab.toUpperCase()}
+                  </button>
+                </>
+              ) : (
+                <span>Sem avisos no código.</span>
+              )}
             </div>
           ) : (
-            currentTabDiagnostics.map((item) => (
+            panelTabDiagnostics.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => jumpToLine(item.line)}
+                data-tooltip={`Ir para a linha ${item.line}`}
                 className={`w-full px-3 sm:px-4 py-2 text-left text-xs transition-colors flex items-start gap-2.5 cursor-pointer ${
                   editorScheme.isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'
                 }`}
@@ -1616,13 +1932,14 @@ export function CodeEditor({
           borderColor: editorScheme.border,
           color: editorScheme.mutedText,
         }}
-        className="h-8 shrink-0 px-3 sm:px-4 border-t flex items-center justify-between gap-3 text-[11px] transition-colors duration-200"
+        className="h-8 shrink-0 px-4 border-t flex items-center justify-between gap-3 text-[11px] transition-colors duration-200"
       >
         {diagnostics.length > 0 ? (
           <button
             type="button"
             onClick={() => setShowDiagnostics((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 font-medium hover:underline transition-all duration-150 active:scale-[0.98] cursor-pointer truncate ${
+            data-tooltip={showDiagnostics ? 'Ocultar avisos de código' : 'Mostrar avisos de código'}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-medium hover:underline transition-all duration-150 active:scale-[0.98] cursor-pointer truncate ${
               editorScheme.isDark ? 'text-amber-400' : 'text-amber-700'
             }`}
           >
@@ -1638,13 +1955,30 @@ export function CodeEditor({
             />
           </button>
         ) : (
-          <span className="truncate hidden sm:inline">
-            {formatShortcutText(shortcuts.save)} para salvar ·{' '}
-            {formatShortcutText(shortcuts.run)} para executar
+          <span className="truncate">
+            {isFocusMode ? (
+              <>{formatShortcutText(shortcuts.toggleFullscreen)} ou Esc para sair do modo foco</>
+            ) : (
+              <>
+                {formatShortcutText(shortcuts.save)} para salvar ·{' '}
+                {formatShortcutText(shortcuts.run)} para executar
+              </>
+            )}
           </span>
         )}
-        <span className="font-mono tabular-nums whitespace-nowrap shrink-0 ml-auto">
-          {lineCount} {lineCount === 1 ? 'linha' : 'linhas'} · {charCount} caracteres
+        <span className="font-mono tabular-nums whitespace-nowrap shrink-0 ml-auto flex items-center gap-1.5">
+          {portugueseMode && (
+            <span
+              className={`font-semibold ${
+                editorScheme.isDark ? 'text-emerald-400' : 'text-emerald-700'
+              }`}
+            >
+              PT-BR ·
+            </span>
+          )}
+          <span className="whitespace-nowrap">
+            {lineCount} {lineCount === 1 ? 'linha' : 'linhas'} · {charCount} caracteres
+          </span>
         </span>
       </div>
       {autocomplete && autocomplete.result.items.length > 0 && !pickerTarget && (

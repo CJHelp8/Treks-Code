@@ -1,4 +1,12 @@
 import {LanguageTab} from '../types/snippet';
+import {
+  isPtCssValueKeyword,
+  isPtJsConstant,
+  isPtJsGlobal,
+  isPtJsKeyword,
+  normalizePtKey,
+  resolvePtHtmlTagToEnglish,
+} from './portugueseCode';
 import {SyntaxTokenType} from './syntaxThemes';
 
 export interface SyntaxToken {
@@ -137,11 +145,11 @@ function pushToken(
 }
 
 function isIdentStart(ch: string): boolean {
-  return /[a-zA-Z_$]/.test(ch);
+  return /[a-zA-Z\u00C0-\u024F_$]/.test(ch);
 }
 
 function isIdentChar(ch: string): boolean {
-  return /[a-zA-Z0-9_$]/.test(ch);
+  return /[a-zA-Z\u00C0-\u024F0-9_$]/.test(ch);
 }
 
 function skipQuoted(code: string, start: number, quote: string): number {
@@ -163,7 +171,11 @@ function skipQuoted(code: string, start: number, quote: string): number {
   return code.length;
 }
 
-function tokenizeJs(code: string, baseOffset = 0): SyntaxToken[] {
+function tokenizeJs(
+  code: string,
+  baseOffset = 0,
+  portugueseMode = false
+): SyntaxToken[] {
   const tokens: SyntaxToken[] = [];
   let i = 0;
   let prevSignificant = '';
@@ -236,7 +248,8 @@ function tokenizeJs(code: string, baseOffset = 0): SyntaxToken[] {
           }
           const subTokens = tokenizeJs(
             code.slice(exprStart, j),
-            baseOffset + exprStart
+            baseOffset + exprStart,
+            portugueseMode
           );
           for (const st of subTokens) {
             tokens.push(st);
@@ -269,6 +282,8 @@ function tokenizeJs(code: string, baseOffset = 0): SyntaxToken[] {
       (prevSignificant === '' ||
         '=([,:!&|?{};+-*%^~<>'.includes(prevSignificant) ||
         prevSignificant === 'return' ||
+        prevSignificant === 'retornar' ||
+        prevSignificant === 'devolver' ||
         prevSignificant === 'typeof')
     ) {
       let j = i + 1;
@@ -340,17 +355,21 @@ function tokenizeJs(code: string, baseOffset = 0): SyntaxToken[] {
         expectDeclName = null;
       } else if (prevSignificant === '.') {
         emit(i, j, followedByParen ? 'fn' : 'prop');
-      } else if (JS_KEYWORDS.has(word)) {
+      } else if (JS_KEYWORDS.has(word) || (portugueseMode && isPtJsKeyword(word))) {
         emit(i, j, 'keyword');
-        if (word === 'function') expectDeclName = 'fn';
-        else if (word === 'class') expectDeclName = 'type';
-      } else if (JS_CONSTANTS.has(word)) {
+        const normWord = normalizePtKey(word);
+        if (word === 'function' || (portugueseMode && normWord === 'funcao')) {
+          expectDeclName = 'fn';
+        } else if (word === 'class' || (portugueseMode && normWord === 'classe')) {
+          expectDeclName = 'type';
+        }
+      } else if (JS_CONSTANTS.has(word) || (portugueseMode && isPtJsConstant(word))) {
         emit(i, j, 'number');
-      } else if (JS_GLOBALS.has(word)) {
+      } else if (JS_GLOBALS.has(word) || (portugueseMode && isPtJsGlobal(word))) {
         emit(i, j, followedByParen ? 'fn' : 'type');
       } else if (followedByParen) {
         emit(i, j, 'fn');
-      } else if (/^[A-Z][a-zA-Z0-9_]*$/.test(word)) {
+      } else if (/^[A-Z\u00C0-\u00DE][a-zA-Z\u00C0-\u024F0-9_]*$/.test(word)) {
         emit(i, j, 'type');
       }
 
@@ -414,7 +433,11 @@ function tokenizeJs(code: string, baseOffset = 0): SyntaxToken[] {
   return tokens;
 }
 
-function tokenizeCss(code: string, baseOffset = 0): SyntaxToken[] {
+function tokenizeCss(
+  code: string,
+  baseOffset = 0,
+  portugueseMode = false
+): SyntaxToken[] {
   const tokens: SyntaxToken[] = [];
   let i = 0;
   let braceDepth = 0;
@@ -475,31 +498,36 @@ function tokenizeCss(code: string, baseOffset = 0): SyntaxToken[] {
     // @at-rule
     if (ch === '@') {
       let j = i + 1;
-      while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+      while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
       emit(i, j, 'keyword');
       i = j;
       continue;
     }
 
-    // !important
-    if (ch === '!' && code.slice(i, i + 10).toLowerCase() === '!important') {
-      emit(i, i + 10, 'keyword');
-      i += 10;
-      continue;
+    // !important / !importante
+    if (ch === '!') {
+      let j = i + 1;
+      while (j < code.length && /[a-zA-Z\u00C0-\u024F]/.test(code[j])) j += 1;
+      const bangWord = code.slice(i + 1, j).toLowerCase();
+      if (bangWord === 'important' || (portugueseMode && bangWord === 'importante')) {
+        emit(i, j, 'keyword');
+        i = j;
+        continue;
+      }
     }
 
     if (braceDepth === 0) {
       // Selectors
       if (ch === '.') {
         let j = i + 1;
-        while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+        while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
         emit(i, j, 'attr');
         i = j;
         continue;
       }
       if (ch === '#') {
         let j = i + 1;
-        while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+        while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
         emit(i, j, 'fn');
         i = j;
         continue;
@@ -507,14 +535,14 @@ function tokenizeCss(code: string, baseOffset = 0): SyntaxToken[] {
       if (ch === ':') {
         let j = i + 1;
         if (code[j] === ':') j += 1;
-        while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+        while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
         emit(i, j, 'keyword');
         i = j;
         continue;
       }
-      if (/[a-zA-Z*]/.test(ch)) {
+      if (/[a-zA-Z\u00C0-\u024F*]/.test(ch)) {
         let j = i + 1;
-        while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+        while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
         emit(i, j, 'tag');
         i = j;
         continue;
@@ -535,9 +563,9 @@ function tokenizeCss(code: string, baseOffset = 0): SyntaxToken[] {
 
       if (!inValue) {
         // Property name or custom property
-        if (/[a-zA-Z-]/.test(ch)) {
+        if (/[a-zA-Z\u00C0-\u024F-]/.test(ch)) {
           let j = i + 1;
-          while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+          while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
           const prop = code.slice(i, j);
           emit(i, j, prop.startsWith('--') ? 'attr' : 'prop');
           i = j;
@@ -563,15 +591,18 @@ function tokenizeCss(code: string, baseOffset = 0): SyntaxToken[] {
           i = j;
           continue;
         }
-        if (/[a-zA-Z_-]/.test(ch)) {
+        if (/[a-zA-Z\u00C0-\u024F_-]/.test(ch)) {
           let j = i + 1;
-          while (j < code.length && /[a-zA-Z0-9_-]/.test(code[j])) j += 1;
+          while (j < code.length && /[a-zA-Z\u00C0-\u024F0-9_-]/.test(code[j])) j += 1;
           const word = code.slice(i, j);
           if (code[j] === '(') {
             emit(i, j, 'fn');
           } else if (word.startsWith('--')) {
             emit(i, j, 'attr');
-          } else if (CSS_VALUE_KEYWORDS.has(word)) {
+          } else if (
+            CSS_VALUE_KEYWORDS.has(word) ||
+            (portugueseMode && isPtCssValueKeyword(word))
+          ) {
             emit(i, j, 'attr');
           }
           i = j;
@@ -591,7 +622,7 @@ function tokenizeCss(code: string, baseOffset = 0): SyntaxToken[] {
   return tokens;
 }
 
-function tokenizeHtml(code: string): SyntaxToken[] {
+function tokenizeHtml(code: string, portugueseMode = false): SyntaxToken[] {
   const tokens: SyntaxToken[] = [];
   let i = 0;
 
@@ -621,7 +652,7 @@ function tokenizeHtml(code: string): SyntaxToken[] {
     const isClosing = code[lt + 1] === '/';
     const nameStart = lt + (isClosing ? 2 : 1);
     let nameEnd = nameStart;
-    while (nameEnd < code.length && /[a-zA-Z0-9:-]/.test(code[nameEnd])) {
+    while (nameEnd < code.length && /[a-zA-Z\u00C0-\u024F0-9:-]/.test(code[nameEnd])) {
       nameEnd += 1;
     }
 
@@ -633,6 +664,9 @@ function tokenizeHtml(code: string): SyntaxToken[] {
     pushToken(tokens, lt, nameStart, 'punctuation');
     const tagName = code.slice(nameStart, nameEnd);
     const lowerTag = tagName.toLowerCase();
+    const resolvedEmbeddedTag = portugueseMode
+      ? resolvePtHtmlTagToEnglish(lowerTag)
+      : lowerTag;
     pushToken(tokens, nameStart, nameEnd, 'tag');
 
     let j = nameEnd;
@@ -664,9 +698,12 @@ function tokenizeHtml(code: string): SyntaxToken[] {
         j += 1;
         continue;
       }
-      if (/[a-zA-Z_:@]/.test(ch)) {
+      if (/[a-zA-Z\u00C0-\u024F_:@]/.test(ch)) {
         let attrEnd = j + 1;
-        while (attrEnd < code.length && /[a-zA-Z0-9_.:-]/.test(code[attrEnd])) {
+        while (
+          attrEnd < code.length &&
+          /[a-zA-Z\u00C0-\u024F0-9_.:-]/.test(code[attrEnd])
+        ) {
           attrEnd += 1;
         }
         pushToken(tokens, j, attrEnd, 'attr');
@@ -676,18 +713,26 @@ function tokenizeHtml(code: string): SyntaxToken[] {
       j += 1;
     }
 
-    // Embedded <style> or <script> blocks
-    if (!isClosing && !selfClosing && (lowerTag === 'style' || lowerTag === 'script')) {
-      const closePattern = new RegExp(`</${lowerTag}\\s*>`, 'i');
+    // Embedded <style>/<estilo> or <script>/<roteiro> blocks
+    if (
+      !isClosing &&
+      !selfClosing &&
+      (resolvedEmbeddedTag === 'style' || resolvedEmbeddedTag === 'script')
+    ) {
+      const escapedRaw = lowerTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const closePattern = new RegExp(
+        `</(?:${escapedRaw}|${resolvedEmbeddedTag})\\s*>`,
+        'i'
+      );
       const rest = code.slice(j);
       const match = closePattern.exec(rest);
       const contentEnd = match ? j + match.index : code.length;
       if (contentEnd > j) {
         const innerCode = code.slice(j, contentEnd);
         const subTokens =
-          lowerTag === 'style'
-            ? tokenizeCss(innerCode, j)
-            : tokenizeJs(innerCode, j);
+          resolvedEmbeddedTag === 'style'
+            ? tokenizeCss(innerCode, j, portugueseMode)
+            : tokenizeJs(innerCode, j, portugueseMode);
         for (const st of subTokens) {
           tokens.push(st);
         }
@@ -702,14 +747,18 @@ function tokenizeHtml(code: string): SyntaxToken[] {
   return tokens;
 }
 
-export function tokenizeCode(code: string, tab: LanguageTab): SyntaxToken[] {
+export function tokenizeCode(
+  code: string,
+  tab: LanguageTab,
+  portugueseMode = false
+): SyntaxToken[] {
   if (!code) return [];
   switch (tab) {
     case 'html':
-      return tokenizeHtml(code);
+      return tokenizeHtml(code, portugueseMode);
     case 'css':
-      return tokenizeCss(code);
+      return tokenizeCss(code, 0, portugueseMode);
     case 'js':
-      return tokenizeJs(code);
+      return tokenizeJs(code, 0, portugueseMode);
   }
 }

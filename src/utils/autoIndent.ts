@@ -1,4 +1,5 @@
 import {LanguageTab} from '../types/snippet';
+import {resolvePtHtmlTagToEnglish} from './portugueseCode';
 
 export interface TextEditResult {
   value: string;
@@ -51,12 +52,18 @@ function findMatchingOpenerIndex(source: string, closePos: number, closeChar: st
   return -1;
 }
 
+function isVoidHtmlTag(tagName: string): boolean {
+  const lower = tagName.toLowerCase();
+  return HTML_VOID_TAGS.has(lower) || HTML_VOID_TAGS.has(resolvePtHtmlTagToEnglish(lower));
+}
+
 function findMatchingHtmlOpenerIndent(
   sourceBeforeLine: string,
   tagName: string
 ): string | null {
   const lowerTarget = tagName.toLowerCase();
-  const tagRegex = /<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?(\/?)>/g;
+  const tagRegex =
+    /<\/?([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?(\/?)>/g;
   const matches: {tag: string; isClosing: boolean; isSelfClosing: boolean; index: number}[] = [];
 
   let match: RegExpExecArray | null;
@@ -65,7 +72,7 @@ function findMatchingHtmlOpenerIndent(
     const tag = match[1].toLowerCase();
     if (tag !== lowerTarget) continue;
     const isClosing = full.startsWith('</');
-    const isSelfClosing = match[2] === '/' || HTML_VOID_TAGS.has(tag);
+    const isSelfClosing = match[2] === '/' || isVoidHtmlTag(tag);
     if (!isSelfClosing) {
       matches.push({tag, isClosing, isSelfClosing, index: match.index});
     }
@@ -208,14 +215,18 @@ export function applyEnterAutoIndent(
 
   // 2) Cursor between opening & closing HTML tag: <div>|</div>
   if (tab === 'html') {
-    const openMatch = trimmedBefore.match(/<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?>$/);
+    const openMatch = trimmedBefore.match(
+      /<([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s[^>]*)?>$/
+    );
     if (
       openMatch &&
       !trimmedBefore.endsWith('/>') &&
-      !HTML_VOID_TAGS.has(openMatch[1].toLowerCase())
+      !isVoidHtmlTag(openMatch[1])
     ) {
       const tagName = openMatch[1];
-      const closeMatch = trimmedAfter.match(/^<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>/);
+      const closeMatch = trimmedAfter.match(
+        /^<\/([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)\s*>/
+      );
       if (closeMatch && closeMatch[1].toLowerCase() === tagName.toLowerCase()) {
         const innerIndent = baseIndent + indentUnit;
         const afterTrimOffset = afterOnLine.length - trimmedAfter.length;
@@ -246,11 +257,13 @@ export function applyEnterAutoIndent(
       nextIndent = baseIndent + indentUnit;
     }
   } else if (tab === 'html') {
-    const openMatch = trimmedBefore.match(/<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?>$/);
+    const openMatch = trimmedBefore.match(
+      /<([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s[^>]*)?>$/
+    );
     if (
       openMatch &&
       !trimmedBefore.endsWith('/>') &&
-      !HTML_VOID_TAGS.has(openMatch[1].toLowerCase())
+      !isVoidHtmlTag(openMatch[1])
     ) {
       nextIndent = baseIndent + indentUnit;
     }
@@ -297,7 +310,9 @@ export function applyElectricIndent(
 
   // 2) Closing HTML tag `</tag>` when typing `>`
   if (tab === 'html' && key === '>') {
-    const closeMatch = beforeCursor.match(/^([ ]+)<\/([a-zA-Z][a-zA-Z0-9-]*)$/);
+    const closeMatch = beforeCursor.match(
+      /^([ ]+)<\/([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)$/
+    );
     if (!closeMatch) return null;
 
     const currentIndent = closeMatch[1];

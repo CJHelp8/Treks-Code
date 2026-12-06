@@ -3,6 +3,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   onSnapshot,
@@ -13,7 +14,8 @@ import {
   where,
 } from 'firebase/firestore';
 import {OperationType, db, handleFirestoreError} from '../firebase';
-import {Snippet, UserProfileData, WebTab} from '../types/snippet';
+import {InitialEditorLayout, Snippet, UserProfileData, WebTab} from '../types/snippet';
+import {MAX_LOCK_HASH_LENGTH, sanitizeLockPasswordHash} from '../utils/codeLock';
 
 // Constants synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const MAX_TITLE_LENGTH = 120;
@@ -37,6 +39,10 @@ function sanitizeMode(raw: unknown): 'web' | 'python' {
   return raw === 'python' ? 'python' : 'web';
 }
 
+export function sanitizeInitialEditorLayout(raw: unknown): InitialEditorLayout {
+  return raw === 'split' ? 'split' : 'code-only';
+}
+
 export function sanitizeWebTabs(raw: unknown): WebTab[] {
   if (!Array.isArray(raw)) return [...ALL_WEB_TABS];
   const validSet = new Set<WebTab>();
@@ -49,7 +55,7 @@ export function sanitizeWebTabs(raw: unknown): WebTab[] {
   return ordered.length > 0 ? ordered : [...ALL_WEB_TABS];
 }
 
-function toMillis(value: unknown): number {
+export function toMillis(value: unknown): number {
   if (value instanceof Timestamp) {
     return value.toMillis();
   }
@@ -96,6 +102,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileData> {
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, profilePath);
     }
+
     return {
       uid: user.uid,
       displayName: fallbackName,
@@ -109,14 +116,15 @@ export async function ensureUserProfile(user: User): Promise<UserProfileData> {
     typeof existingData.displayName === 'string' ? existingData.displayName : fallbackName;
   const savedPhoto =
     typeof existingData.photoURL === 'string' ? existingData.photoURL : fallbackPhoto;
+  const hasLegacyAccountCode = 'accountCode' in existingData;
 
-  // Keep user's customized name & photo intact; only sync email if it changed
-  if (existingData.email !== email) {
+  if (existingData.email !== email || hasLegacyAccountCode) {
     try {
       await updateDoc(profileRef, {
         displayName: savedName,
         email,
         photoURL: savedPhoto,
+        ...(hasLegacyAccountCode ? {accountCode: deleteField()} : {}),
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
@@ -124,12 +132,44 @@ export async function ensureUserProfile(user: User): Promise<UserProfileData> {
     }
   }
 
+  const savedLayout: InitialEditorLayout | undefined =
+    existingData.initialEditorLayout === 'split' || existingData.initialEditorLayout === 'code-only'
+      ? existingData.initialEditorLayout
+      : undefined;
+
   return {
     uid: user.uid,
     displayName: savedName,
     email,
     photoURL: savedPhoto,
+    ...(savedLayout ? {initialEditorLayout: savedLayout} : {}),
   };
+}
+
+export async function updateUserInitialEditorLayout(
+  user: User,
+  layout: InitialEditorLayout
+): Promise<InitialEditorLayout> {
+  if (!VALID_ID_PATTERN.test(user.uid)) {
+    throw new Error('Identificador de usuário inválido.');
+  }
+
+  const sanitized = sanitizeInitialEditorLayout(layout);
+  const profilePath = `users/${user.uid}`;
+  const profileRef = doc(db, 'users', user.uid);
+
+  await ensureUserProfile(user);
+
+  try {
+    await updateDoc(profileRef, {
+      initialEditorLayout: sanitized,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, profilePath);
+  }
+
+  return sanitized;
 }
 
 export async function updateUserProfileDetails(
@@ -146,11 +186,22 @@ export async function updateUserProfileDetails(
   const photoURL = payload.photoURL.trim().slice(0, MAX_PHOTO_URL_LENGTH);
   const email = (user.email ?? '').slice(0, MAX_EMAIL_LENGTH);
 
+  let hasLegacyAccountCode = false;
+  try {
+    const snap = await getDoc(profileRef);
+    if (snap.exists() && 'accountCode' in snap.data()) {
+      hasLegacyAccountCode = true;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, profilePath);
+  }
+
   try {
     await updateDoc(profileRef, {
       displayName,
       email,
       photoURL,
+      ...(hasLegacyAccountCode ? {accountCode: deleteField()} : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -188,6 +239,9 @@ export function subscribeUserSnippets(
           css: typeof data.css === 'string' ? data.css : '',
           js: typeof data.js === 'string' ? data.js : '',
           python: typeof data.python === 'string' ? data.python : '',
+          isLocked: data.isLocked === true,
+          lockPasswordHash:
+            data.isLocked === true ? sanitizeLockPasswordHash(data.lockPasswordHash) : '',
           createdAt: toMillis(data.createdAt),
           updatedAt: toMillis(data.updatedAt),
         };
@@ -216,6 +270,8 @@ export async function createUserSnippet(
     css: string;
     js: string;
     python?: string;
+    isLocked?: boolean;
+    lockPasswordHash?: string;
   }
 ): Promise<void> {
   if (!VALID_ID_PATTERN.test(userId) || !VALID_ID_PATTERN.test(snippetId)) {
@@ -224,6 +280,10 @@ export async function createUserSnippet(
 
   const docPath = `users/${userId}/snippets/${snippetId}`;
   const docRef = doc(db, 'users', userId, 'snippets', snippetId);
+  const isLocked = payload.isLocked === true;
+  const lockPasswordHash = isLocked
+    ? sanitizeLockPasswordHash(payload.lockPasswordHash).slice(0, MAX_LOCK_HASH_LENGTH)
+    : '';
 
   try {
     await setDoc(docRef, {
@@ -236,6 +296,8 @@ export async function createUserSnippet(
       css: sanitizeCode(payload.css),
       js: sanitizeCode(payload.js),
       python: sanitizeCode(payload.python ?? ''),
+      isLocked,
+      lockPasswordHash,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -273,6 +335,33 @@ export async function updateUserSnippet(
       css: sanitizeCode(payload.css),
       js: sanitizeCode(payload.js),
       python: sanitizeCode(payload.python ?? ''),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+}
+
+export async function updateUserSnippetLock(
+  userId: string,
+  snippetId: string,
+  isLocked: boolean,
+  lockPasswordHash = ''
+): Promise<void> {
+  if (!VALID_ID_PATTERN.test(userId) || !VALID_ID_PATTERN.test(snippetId)) {
+    throw new Error('Identificador inválido.');
+  }
+
+  const docPath = `users/${userId}/snippets/${snippetId}`;
+  const docRef = doc(db, 'users', userId, 'snippets', snippetId);
+  const safeHash = isLocked
+    ? sanitizeLockPasswordHash(lockPasswordHash).slice(0, MAX_LOCK_HASH_LENGTH)
+    : '';
+
+  try {
+    await updateDoc(docRef, {
+      isLocked,
+      lockPasswordHash: safeHash,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

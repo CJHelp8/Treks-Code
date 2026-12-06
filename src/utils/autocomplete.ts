@@ -1,5 +1,21 @@
 import {LanguageTab} from '../types/snippet';
-import {extractHtmlIds} from './diagnostics';
+import {extractHtmlClasses, extractHtmlIds} from './diagnostics';
+import {
+  PT_CSS_AT_RULE_SEEDS,
+  PT_CSS_PROPERTY_SEEDS,
+  PT_CSS_PSEUDO_SEEDS,
+  PT_CSS_VALUES_BY_PROP,
+  PT_HTML_ATTR_SEEDS,
+  PT_HTML_TAG_SEEDS,
+  PT_JS_GENERIC_MEMBER_SEEDS,
+  PT_JS_MEMBER_SEEDS_BY_RECEIVER,
+  PT_JS_TOP_LEVEL_SEEDS,
+  normalizePtKey,
+  resolvePtCssPropToEnglish,
+  resolvePtHtmlAttrToEnglish,
+  resolvePtHtmlTagToEnglish,
+  resolvePtJsReceiverToEnglish,
+} from './portugueseCode';
 
 export type CompletionKind =
   | 'tag'
@@ -284,6 +300,46 @@ const CSS_PROPERTY_ITEMS: {name: string; detail: string; defaultVal?: string; bo
   {name: 'accent-color', detail: 'Cor de destaque de inputs nativos', boost: 11},
 ];
 
+const CSS_STANDARD_COLORS = [
+  'white',
+  'black',
+  'red',
+  'blue',
+  'green',
+  'yellow',
+  'orange',
+  'purple',
+  'pink',
+  'gray',
+  'cyan',
+  'teal',
+  'indigo',
+  'violet',
+  'coral',
+  'gold',
+  'silver',
+  'transparent',
+  'currentColor',
+  'inherit',
+];
+
+const PT_CSS_STANDARD_COLORS = [
+  'branco',
+  'preto',
+  'vermelho',
+  'azul',
+  'verde',
+  'amarelo',
+  'laranja',
+  'roxo',
+  'rosa',
+  'cinza',
+  'ciano',
+  'dourado',
+  'prata',
+  'transparente',
+];
+
 const CSS_VALUES_BY_PROP: Record<string, string[]> = {
   display: ['flex', 'grid', 'block', 'inline-block', 'inline-flex', 'inline', 'none', 'contents'],
   position: ['relative', 'absolute', 'fixed', 'sticky', 'static'],
@@ -293,11 +349,32 @@ const CSS_VALUES_BY_PROP: Record<string, string[]> = {
   'align-items': ['center', 'flex-start', 'flex-end', 'stretch', 'baseline'],
   'align-self': ['center', 'flex-start', 'flex-end', 'stretch', 'auto'],
   'place-items': ['center', 'start', 'end', 'stretch'],
+  width: ['100%', 'auto', 'fit-content', 'max-content', 'min-content', '100vw', '0'],
+  height: ['100%', 'auto', '100vh', '100dvh', 'fit-content', '0'],
+  'min-width': ['0', '100%', 'fit-content', 'max-content'],
+  'max-width': ['100%', 'none', '1200px', '800px', '600px'],
+  'min-height': ['100vh', '100dvh', '100%', '0'],
+  'max-height': ['100%', '100vh', 'none'],
+  margin: ['0 auto', '0', 'auto', '16px', '8px', '24px'],
+  'margin-top': ['0', 'auto', '8px', '16px', '24px'],
+  'margin-right': ['0', 'auto', '8px', '16px'],
+  'margin-bottom': ['0', 'auto', '8px', '16px', '24px'],
+  'margin-left': ['0', 'auto', '8px', '16px'],
+  padding: ['16px', '12px 16px', '8px 16px', '0', '24px'],
+  'padding-top': ['0', '8px', '12px', '16px', '24px'],
+  'padding-right': ['0', '8px', '12px', '16px'],
+  'padding-bottom': ['0', '8px', '12px', '16px', '24px'],
+  'padding-left': ['0', '8px', '12px', '16px'],
+  gap: ['8px', '12px', '16px', '24px', '0'],
+  'grid-template-columns': ['repeat(2, 1fr)', 'repeat(3, 1fr)', 'repeat(auto-fit, minmax(220px, 1fr))', '1fr 1fr'],
+  'font-family': ['system-ui, sans-serif', 'Arial, sans-serif', 'monospace', 'serif', 'sans-serif'],
+  'font-size': ['16px', '14px', '18px', '24px', '32px', '1rem', '1.25rem'],
   'text-align': ['center', 'left', 'right', 'justify'],
   'text-decoration': ['none', 'underline', 'line-through'],
   'text-transform': ['uppercase', 'lowercase', 'capitalize', 'none'],
   'font-weight': ['400', '500', '600', '700', 'bold', 'normal'],
   'font-style': ['italic', 'normal'],
+  'line-height': ['1.5', '1.4', '1.6', '1', 'normal'],
   'box-sizing': ['border-box', 'content-box'],
   cursor: ['pointer', 'default', 'not-allowed', 'grab', 'text', 'move'],
   overflow: ['hidden', 'auto', 'scroll', 'visible', 'clip'],
@@ -311,13 +388,28 @@ const CSS_VALUES_BY_PROP: Record<string, string[]> = {
   'scroll-behavior': ['smooth', 'auto'],
   'white-space': ['nowrap', 'pre', 'pre-wrap', 'normal'],
   'border-style': ['solid', 'dashed', 'dotted', 'none'],
-  color: ['inherit', 'currentColor', 'transparent', '#$0', 'rgb($0)', 'hsl($0)'],
-  'background-color': ['transparent', 'inherit', '#$0', 'rgb($0)', 'hsl($0)'],
-  background: ['transparent', 'none', 'linear-gradient($0)', '#$0'],
-  border: ['1px solid $0', 'none'],
-  outline: ['none', '2px solid $0'],
-  transition: ['all 200ms ease', 'transform 200ms ease, opacity 200ms ease'],
-  transform: ['translateY($0)', 'translateX($0)', 'scale($0)', 'rotate($0deg)'],
+  'border-radius': ['8px', '12px', '9999px', '50%', '4px', '0'],
+  'box-shadow': ['0 4px 12px rgba(0, 0, 0, 0.12)', '0 8px 24px rgba(0, 0, 0, 0.16)', 'none'],
+  opacity: ['0', '0.5', '0.8', '1'],
+  'z-index': ['1', '10', '50', '100', 'auto'],
+  top: ['0', '50%', 'auto', '16px'],
+  right: ['0', '50%', 'auto', '16px'],
+  bottom: ['0', '50%', 'auto', '16px'],
+  left: ['0', '50%', 'auto', '16px'],
+  inset: ['0', 'auto'],
+  color: [...CSS_STANDARD_COLORS, '#$0', 'rgb($0)', 'rgba($0)', 'hsl($0)'],
+  'background-color': [...CSS_STANDARD_COLORS, '#$0', 'rgb($0)', 'rgba($0)', 'hsl($0)'],
+  'border-color': [...CSS_STANDARD_COLORS, '#$0', 'rgb($0)', 'hsl($0)'],
+  'outline-color': [...CSS_STANDARD_COLORS, '#$0', 'rgb($0)'],
+  'accent-color': [...CSS_STANDARD_COLORS, '#$0', 'auto'],
+  background: ['transparent', 'none', 'linear-gradient($0)', 'radial-gradient($0)', ...CSS_STANDARD_COLORS, '#$0'],
+  border: ['1px solid $0', '2px solid $0', 'solid', 'dashed', 'dotted', 'none', ...CSS_STANDARD_COLORS],
+  outline: ['none', '2px solid $0', '1px solid $0'],
+  transition: ['all 200ms ease', 'transform 200ms ease, opacity 200ms ease', 'all 300ms ease-in-out', 'none'],
+  transform: ['translateY($0)', 'translateX($0)', 'scale($0)', 'rotate($0deg)', 'none'],
+  filter: ['blur($0px)', 'brightness($0)', 'contrast($0)', 'none'],
+  'backdrop-filter': ['blur($0px)', 'none'],
+  animation: ['$0 1s ease infinite', 'none'],
 };
 
 const CSS_GENERIC_VALUES: RawSuggestion[] = [
@@ -325,6 +417,7 @@ const CSS_GENERIC_VALUES: RawSuggestion[] = [
   {label: 'calc()', kind: 'value', detail: 'Cálculo de medida CSS', insertText: 'calc($0)', baseBoost: 12},
   {label: 'clamp()', kind: 'value', detail: 'Valor limitado (min, ideal, max)', insertText: 'clamp($0)', baseBoost: 10},
   {label: 'rgb()', kind: 'value', detail: 'Cor RGB', insertText: 'rgb($0)', baseBoost: 10},
+  {label: 'rgba()', kind: 'value', detail: 'Cor RGBA com transparência', insertText: 'rgba($0)', baseBoost: 10},
   {label: 'linear-gradient()', kind: 'value', detail: 'Gradiente linear', insertText: 'linear-gradient($0)', baseBoost: 10},
   {label: 'auto', kind: 'value', detail: 'Valor automático', insertText: 'auto', baseBoost: 9},
   {label: 'inherit', kind: 'value', detail: 'Herdar do elemento pai', insertText: 'inherit', baseBoost: 8},
@@ -502,19 +595,20 @@ function scoreCandidate(label: string, query: string, baseBoost = 0): number | n
   if (!query) {
     return 50 + baseBoost;
   }
-  const lowerLabel = label.toLowerCase();
-  const lowerQuery = query.toLowerCase();
+  const exactBonus = label.toLowerCase().startsWith(query.toLowerCase()) ? 2 : 0;
+  const lowerLabel = normalizePtKey(label);
+  const lowerQuery = normalizePtKey(query);
 
   if (lowerLabel === lowerQuery) {
-    return 200 + baseBoost;
+    return 200 + baseBoost + exactBonus;
   }
   if (lowerLabel.startsWith(lowerQuery)) {
-    return 140 - Math.min(25, label.length - query.length) + baseBoost;
+    return 140 - Math.min(25, label.length - query.length) + baseBoost + exactBonus;
   }
   const idx = lowerLabel.indexOf(lowerQuery);
   if (idx !== -1) {
     const boundaryBonus = idx > 0 && /[-_.\s]/.test(lowerLabel[idx - 1]) ? 20 : 0;
-    return 90 + boundaryBonus - idx + baseBoost;
+    return 90 + boundaryBonus - idx + baseBoost + exactBonus;
   }
 
   // Fuzzy subsequence match for longer queries
@@ -567,16 +661,24 @@ function rankSuggestions(
   };
 }
 
-function getUnclosedHtmlTagsBefore(source: string): string[] {
+function isHtmlVoidOrPtVoid(tagName: string, portugueseMode: boolean): boolean {
+  const lower = tagName.toLowerCase();
+  if (HTML_VOID_TAGS.has(lower)) return true;
+  if (!portugueseMode) return false;
+  return HTML_VOID_TAGS.has(resolvePtHtmlTagToEnglish(lower));
+}
+
+function getUnclosedHtmlTagsBefore(source: string, portugueseMode: boolean): string[] {
   const stack: string[] = [];
   const masked = source.replace(/<!--[\s\S]*?-->/g, ' ');
-  const tagRegex = /<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?(\/?)>/g;
+  const tagRegex =
+    /<\/?([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?(\/?)>/g;
   let m: RegExpExecArray | null;
   while ((m = tagRegex.exec(masked)) !== null) {
     const full = m[0];
     const tag = m[1].toLowerCase();
     const isClosing = full.startsWith('</');
-    const isSelf = m[2] === '/' || HTML_VOID_TAGS.has(tag);
+    const isSelf = m[2] === '/' || isHtmlVoidOrPtVoid(tag, portugueseMode);
     if (isSelf) continue;
     if (isClosing) {
       const idx = stack.lastIndexOf(tag);
@@ -590,21 +692,120 @@ function getUnclosedHtmlTagsBefore(source: string): string[] {
   return stack;
 }
 
+function findEmbeddedTagBlockBefore(
+  before: string,
+  tagNames: string[]
+): {innerStart: number; innerCode: string} | null {
+  const lowerBefore = before.toLowerCase();
+  let bestOpenEnd = -1;
+
+  for (const tag of tagNames) {
+    const openNeedle = `<${tag}`;
+    let searchFrom = 0;
+    while (true) {
+      const idx = lowerBefore.indexOf(openNeedle, searchFrom);
+      if (idx === -1) break;
+      const afterNameChar = lowerBefore[idx + openNeedle.length] ?? '';
+      if (afterNameChar === '>' || /\s/.test(afterNameChar)) {
+        const gtIdx = lowerBefore.indexOf('>', idx + openNeedle.length);
+        if (gtIdx !== -1) {
+          const closePattern = `</${tag}`;
+          const closeIdx = lowerBefore.indexOf(closePattern, gtIdx + 1);
+          if (closeIdx === -1 && gtIdx + 1 > bestOpenEnd) {
+            bestOpenEnd = gtIdx + 1;
+          }
+        }
+      }
+      searchFrom = idx + openNeedle.length;
+    }
+  }
+
+  if (bestOpenEnd === -1) return null;
+  return {
+    innerStart: bestOpenEnd,
+    innerCode: before.slice(bestOpenEnd),
+  };
+}
+
 function getHtmlSuggestions(
   code: string,
   cursorPos: number,
-  manual: boolean
+  manual: boolean,
+  portugueseMode: boolean
 ): AutocompleteResult | null {
   const before = code.slice(0, cursorPos);
+
+  const styleBlock = findEmbeddedTagBlockBefore(
+    before,
+    portugueseMode ? ['style', 'estilo'] : ['style']
+  );
+  if (styleBlock) {
+    const afterCursor = code.slice(cursorPos);
+    const closeMatch = afterCursor.match(/<\/(?:style|estilo)\s*>/i);
+    const innerAfter = closeMatch ? afterCursor.slice(0, closeMatch.index) : '';
+    const cssResult = getCssSuggestions(
+      styleBlock.innerCode + innerAfter,
+      styleBlock.innerCode.length,
+      code,
+      manual,
+      portugueseMode
+    );
+    if (!cssResult) return null;
+    return {
+      ...cssResult,
+      replaceStart: styleBlock.innerStart + cssResult.replaceStart,
+      replaceEnd: styleBlock.innerStart + cssResult.replaceEnd,
+    };
+  }
+
+  const scriptBlock = findEmbeddedTagBlockBefore(
+    before,
+    portugueseMode ? ['script', 'roteiro', 'programa'] : ['script']
+  );
+  if (scriptBlock) {
+    const afterCursor = code.slice(cursorPos);
+    const closeMatch = afterCursor.match(/<\/(?:script|roteiro|programa)\s*>/i);
+    const innerAfter = closeMatch ? afterCursor.slice(0, closeMatch.index) : '';
+    const jsResult = getJsSuggestions(
+      scriptBlock.innerCode + innerAfter,
+      scriptBlock.innerCode.length,
+      code,
+      manual,
+      portugueseMode
+    );
+    if (!jsResult) return null;
+    return {
+      ...jsResult,
+      replaceStart: scriptBlock.innerStart + jsResult.replaceStart,
+      replaceEnd: scriptBlock.innerStart + jsResult.replaceEnd,
+    };
+  }
+
   const lineStart = before.lastIndexOf('\n') + 1;
   const lineBefore = before.slice(lineStart);
 
+  const tagPool: RawSuggestion[] = portugueseMode
+    ? [
+        ...PT_HTML_TAG_SEEDS.map((s) => ({
+          label: s.label,
+          kind: 'tag' as const,
+          detail: s.detail,
+          insertText: s.insertText ?? `<${s.label}>$0</${s.label}>`,
+          baseBoost: (s.boost ?? 16) + 4,
+        })),
+        ...HTML_TAG_SUGGESTIONS,
+      ]
+    : HTML_TAG_SUGGESTIONS;
+
   // 1) Closing tag after </
-  const closeMatch = before.match(/<\/([a-zA-Z0-9-]*)$/);
+  const closeMatch = before.match(/<\/([a-zA-Z\u00C0-\u024F0-9-]*)$/);
   if (closeMatch) {
     const query = closeMatch[1];
     const replaceStart = cursorPos - closeMatch[0].length;
-    const unclosed = getUnclosedHtmlTagsBefore(before.slice(0, replaceStart)).reverse();
+    const unclosed = getUnclosedHtmlTagsBefore(
+      before.slice(0, replaceStart),
+      portugueseMode
+    ).reverse();
     const candidates: RawSuggestion[] = unclosed.map((tag, index) => ({
       label: `</${tag}>`,
       kind: 'tag',
@@ -612,8 +813,8 @@ function getHtmlSuggestions(
       insertText: `</${tag}>`,
       baseBoost: 40 - index * 4,
     }));
-    for (const t of HTML_TAG_SUGGESTIONS) {
-      if (t.kind === 'tag' && !HTML_VOID_TAGS.has(t.label)) {
+    for (const t of tagPool) {
+      if (t.kind === 'tag' && !isHtmlVoidOrPtVoid(t.label, portugueseMode)) {
         candidates.push({
           label: `</${t.label}>`,
           kind: 'tag',
@@ -632,30 +833,38 @@ function getHtmlSuggestions(
   if (lastOpenAngle > lastCloseAngle) {
     const insideTag = before.slice(lastOpenAngle + 1);
 
-    // 2a) Tag name right after `<` (e.g. `<`, `<di`)
-    const tagNameMatch = insideTag.match(/^([a-zA-Z0-9-]*|!)$/);
+    // 2a) Tag name right after `<` (e.g. `<`, `<di`, `<ca`)
+    const tagNameMatch = insideTag.match(/^([a-zA-Z\u00C0-\u024F0-9-]*|!)$/);
     if (tagNameMatch) {
       const query = tagNameMatch[1];
       const replaceStart = lastOpenAngle;
-      return rankSuggestions(HTML_TAG_SUGGESTIONS, query, replaceStart, cursorPos);
+      return rankSuggestions(tagPool, query, replaceStart, cursorPos);
     }
 
     // 2b) Attribute value inside quotes: <input type="te
     const attrValMatch = insideTag.match(
-      /^([a-zA-Z][a-zA-Z0-9-]*)\b[\s\S]*\s([a-zA-Z-]+)\s*=\s*(?:"([^"]*)|'([^']*))$/
+      /^([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)\b[\s\S]*\s([a-zA-Z\u00C0-\u024F-]+)\s*=\s*(?:"([^"]*)|'([^']*))$/
     );
     if (attrValMatch) {
-      const attrName = attrValMatch[2].toLowerCase();
+      const rawAttrName = attrValMatch[2].toLowerCase();
+      const resolvedAttr = portugueseMode
+        ? resolvePtHtmlAttrToEnglish(rawAttrName)
+        : rawAttrName;
       const valQuery = attrValMatch[3] ?? attrValMatch[4] ?? '';
-      const values = HTML_ATTR_VALUES[attrName];
+      const values = HTML_ATTR_VALUES[resolvedAttr];
       if (values) {
+        const ptTypeHints =
+          portugueseMode && resolvedAttr === 'type'
+            ? ['texto', 'botão', 'enviar', 'senha', 'número', 'caixa-selecao', 'data', 'cor', 'busca']
+            : [];
+        const allValues = [...ptTypeHints, ...values];
         const replaceStart = cursorPos - valQuery.length;
-        const candidates: RawSuggestion[] = values.map((val, idx) => ({
+        const candidates: RawSuggestion[] = allValues.map((val, idx) => ({
           label: val,
           kind: 'value',
-          detail: `Valor para ${attrName}`,
+          detail: `Valor para ${rawAttrName}`,
           insertText: val,
-          baseBoost: 20 - idx,
+          baseBoost: 24 - idx,
         }));
         return rankSuggestions(candidates, valQuery, replaceStart, cursorPos);
       }
@@ -664,16 +873,28 @@ function getHtmlSuggestions(
 
     // 2c) Attribute name inside tag: <div cla
     const attrNameMatch = insideTag.match(
-      /^([a-zA-Z][a-zA-Z0-9-]*)\b[\s\S]*?\s([a-zA-Z-]*)$/
+      /^([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)\b[\s\S]*?\s([a-zA-Z\u00C0-\u024F-]*)$/
     );
     if (attrNameMatch) {
-      const tagName = attrNameMatch[1].toLowerCase();
+      const rawTagName = attrNameMatch[1].toLowerCase();
+      const englishTag = portugueseMode
+        ? resolvePtHtmlTagToEnglish(rawTagName)
+        : rawTagName;
       const query = attrNameMatch[2];
       if (!query && !manual) return null;
       const replaceStart = cursorPos - query.length;
-      const tagSpecific = HTML_TAG_ATTRS[tagName] ?? [];
+      const tagSpecific = HTML_TAG_ATTRS[englishTag] ?? [];
+      const ptAttrs: RawSuggestion[] = portugueseMode
+        ? PT_HTML_ATTR_SEEDS.map((s) => ({
+            label: s.label,
+            kind: 'attr',
+            detail: s.detail,
+            insertText: s.insertText ?? `${s.label}="$0"`,
+            baseBoost: (s.boost ?? 16) + 3,
+          }))
+        : [];
       return rankSuggestions(
-        [...tagSpecific, ...HTML_GLOBAL_ATTRS],
+        [...ptAttrs, ...tagSpecific, ...HTML_GLOBAL_ATTRS],
         query,
         replaceStart,
         cursorPos
@@ -684,63 +905,423 @@ function getHtmlSuggestions(
   }
 
   // 3) Emmet-like bare tag or `!` snippet on a clean indented line: `  di` or `!`
-  const bareLineMatch = lineBefore.match(/^[ \t]*(!|[a-zA-Z][a-zA-Z0-9]*)$/);
+  const bareLineMatch = lineBefore.match(/^[ \t]*(!|[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)$/);
   if (bareLineMatch) {
     const token = bareLineMatch[1];
     if (token === '!' || token.length >= 2 || manual) {
       const replaceStart = cursorPos - token.length;
-      return rankSuggestions(HTML_TAG_SUGGESTIONS, token, replaceStart, cursorPos);
+      return rankSuggestions(tagPool, token, replaceStart, cursorPos);
     }
   } else if (manual) {
-    const wordMatch = lineBefore.match(/([a-zA-Z0-9-]*)$/);
+    const wordMatch = lineBefore.match(/([a-zA-Z\u00C0-\u024F0-9-]*)$/);
     const query = wordMatch ? wordMatch[1] : '';
-    return rankSuggestions(
-      HTML_TAG_SUGGESTIONS,
-      query,
-      cursorPos - query.length,
-      cursorPos
-    );
+    return rankSuggestions(tagPool, query, cursorPos - query.length, cursorPos);
   }
 
   return null;
 }
 
+interface CssCursorContext {
+  inCommentOrString: boolean;
+  maskedBefore: string;
+  topScope: 'top' | 'at-container' | 'rule';
+  inKeyframesContainer: boolean;
+  inAtRuleConditionParens: boolean;
+}
+
+function analyzeCssCursorContext(before: string): CssCursorContext {
+  let masked = '';
+  const blockStack: {type: 'at-container' | 'rule'; isKeyframes: boolean}[] = [];
+  let i = 0;
+
+  while (i < before.length) {
+    const ch = before[i];
+
+    // CSS comment /* ... */
+    if (ch === '/' && before[i + 1] === '*') {
+      const closeIdx = before.indexOf('*/', i + 2);
+      if (closeIdx === -1) {
+        return {
+          inCommentOrString: true,
+          maskedBefore: masked,
+          topScope: 'top',
+          inKeyframesContainer: false,
+          inAtRuleConditionParens: false,
+        };
+      }
+      const commentLen = closeIdx + 2 - i;
+      for (let k = 0; k < commentLen; k += 1) {
+        masked += before[i + k] === '\n' ? '\n' : ' ';
+      }
+      i = closeIdx + 2;
+      continue;
+    }
+
+    // Quoted strings
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      masked += ' ';
+      i += 1;
+      let closed = false;
+      while (i < before.length) {
+        if (before[i] === '\\') {
+          masked += ' ';
+          if (i + 1 < before.length) {
+            masked += before[i + 1] === '\n' ? '\n' : ' ';
+          }
+          i += 2;
+          continue;
+        }
+        if (before[i] === quote) {
+          masked += ' ';
+          i += 1;
+          closed = true;
+          break;
+        }
+        masked += before[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (!closed) {
+        return {
+          inCommentOrString: true,
+          maskedBefore: masked,
+          topScope: 'top',
+          inKeyframesContainer: false,
+          inAtRuleConditionParens: false,
+        };
+      }
+      continue;
+    }
+
+    if (ch === '{') {
+      const lastHeaderDelim = Math.max(
+        masked.lastIndexOf('{'),
+        masked.lastIndexOf('}'),
+        masked.lastIndexOf(';')
+      );
+      const header = masked.slice(lastHeaderDelim + 1).trim().toLowerCase();
+      const isKeyframes = /^@(?:keyframes|quadros|animacao|animação|-webkit-keyframes)\b/.test(
+        header
+      );
+      const isAtContainer =
+        isKeyframes ||
+        /^@(?:media|midia|mídia|supports|suporta|layer|camada|container|document)\b/.test(
+          header
+        );
+      blockStack.push({
+        type: isAtContainer ? 'at-container' : 'rule',
+        isKeyframes,
+      });
+      masked += '{';
+      i += 1;
+      continue;
+    }
+
+    if (ch === '}') {
+      if (blockStack.length > 0) {
+        blockStack.pop();
+      }
+      masked += '}';
+      i += 1;
+      continue;
+    }
+
+    masked += ch;
+    i += 1;
+  }
+
+  const top = blockStack[blockStack.length - 1];
+  const topScope: 'top' | 'at-container' | 'rule' = top ? top.type : 'top';
+  const inKeyframesContainer = Boolean(top && top.type === 'at-container' && top.isKeyframes);
+
+  let inAtRuleConditionParens = false;
+  if (topScope !== 'rule') {
+    const lastHeaderDelim = Math.max(
+      masked.lastIndexOf('{'),
+      masked.lastIndexOf('}'),
+      masked.lastIndexOf(';')
+    );
+    const headerTail = masked.slice(lastHeaderDelim + 1);
+    if (/^@(?:media|midia|mídia|supports|suporta|container)\b/i.test(headerTail.trimStart())) {
+      const openParens = (headerTail.match(/\(/g) || []).length;
+      const closeParens = (headerTail.match(/\)/g) || []).length;
+      inAtRuleConditionParens = openParens > closeParens;
+    }
+  }
+
+  return {
+    inCommentOrString: false,
+    maskedBefore: masked,
+    topScope,
+    inKeyframesContainer,
+    inAtRuleConditionParens,
+  };
+}
+
+function getCurrentCssDeclarationStatement(maskedBefore: string): string {
+  const lastDelim = Math.max(
+    maskedBefore.lastIndexOf('{'),
+    maskedBefore.lastIndexOf(';'),
+    maskedBefore.lastIndexOf('}')
+  );
+  const rawStatement = maskedBefore.slice(lastDelim + 1);
+  if (!rawStatement.includes('\n')) {
+    return rawStatement;
+  }
+
+  const lines = rawStatement.split('\n');
+  const currentLine = lines[lines.length - 1];
+  if (currentLine.includes(':')) {
+    return currentLine;
+  }
+
+  // Check if any previous line inside this statement already had `:` (missing semicolon)
+  // while making sure we are not inside unclosed `(...)` like multi-line linear-gradient(...)
+  const beforeCurrentLine = lines.slice(0, -1).join('\n');
+  if (beforeCurrentLine.includes(':')) {
+    const openParens = (beforeCurrentLine.match(/\(/g) || []).length;
+    const closeParens = (beforeCurrentLine.match(/\)/g) || []).length;
+    if (openParens <= closeParens) {
+      return currentLine;
+    }
+  }
+
+  return rawStatement;
+}
+
+const CSS_SELECTOR_TAG_POOL: RawSuggestion[] = HTML_TAG_SUGGESTIONS.filter(
+  (t) => t.kind === 'tag' && t.label !== '!'
+).map((t) => ({
+  label: t.label,
+  kind: 'tag',
+  detail: `Seletor de tag <${t.label}>`,
+  insertText: `${t.label} {\n  $0\n}`,
+  baseBoost: (t.baseBoost ?? 10) + 4,
+}));
+
+const CSS_MEDIA_FEATURE_SUGGESTIONS: RawSuggestion[] = [
+  {label: 'max-width', kind: 'prop', detail: 'Largura máxima da tela', insertText: 'max-width: $0', baseBoost: 24},
+  {label: 'min-width', kind: 'prop', detail: 'Largura mínima da tela', insertText: 'min-width: $0', baseBoost: 22},
+  {label: 'max-height', kind: 'prop', detail: 'Altura máxima da tela', insertText: 'max-height: $0', baseBoost: 16},
+  {label: 'min-height', kind: 'prop', detail: 'Altura mínima da tela', insertText: 'min-height: $0', baseBoost: 15},
+  {label: 'prefers-color-scheme', kind: 'prop', detail: 'Tema claro/escuro do sistema', insertText: 'prefers-color-scheme: $0', baseBoost: 18},
+  {label: 'orientation', kind: 'prop', detail: 'portrait ou landscape', insertText: 'orientation: $0', baseBoost: 14},
+];
+
 function getCssSuggestions(
   code: string,
   cursorPos: number,
-  manual: boolean
+  htmlCode: string,
+  manual: boolean,
+  portugueseMode: boolean
 ): AutocompleteResult | null {
   const before = code.slice(0, cursorPos);
   const after = code.slice(cursorPos);
+  const ctx = analyzeCssCursorContext(before);
 
-  // Determine whether cursor is inside `{ ... }`
-  const openBraces = (before.match(/\{/g) || []).length;
-  const closeBraces = (before.match(/\}/g) || []).length;
-  const insideBlock = openBraces > closeBraces;
+  if (ctx.inCommentOrString) {
+    return null;
+  }
 
   const lineStart = before.lastIndexOf('\n') + 1;
   const lineBefore = before.slice(lineStart);
+  const hasTrailingColonOrSemi = /^[ \t]*[:;]/.test(after);
 
-  if (!insideBlock) {
+  const ptPropCandidates: RawSuggestion[] = portugueseMode
+    ? PT_CSS_PROPERTY_SEEDS.map((prop) => ({
+        label: prop.label,
+        kind: 'prop',
+        detail: prop.detail,
+        insertText: hasTrailingColonOrSemi ? prop.label : `${prop.label}: $0;`,
+        baseBoost: (prop.boost ?? 16) + 3,
+      }))
+    : [];
+
+  const enPropCandidates: RawSuggestion[] = CSS_PROPERTY_ITEMS.map((prop) => ({
+    label: prop.name,
+    kind: 'prop',
+    detail: prop.detail,
+    insertText: hasTrailingColonOrSemi ? prop.name : `${prop.name}: $0;`,
+    baseBoost: prop.boost ?? 10,
+  }));
+
+  const allPropCandidates = [...ptPropCandidates, ...enPropCandidates];
+
+  const atRulesPool: RawSuggestion[] = portugueseMode
+    ? [
+        ...PT_CSS_AT_RULE_SEEDS.map((s) => ({
+          label: s.label,
+          kind: 'snippet' as const,
+          detail: s.detail,
+          insertText: s.insertText ?? s.label,
+          baseBoost: (s.boost ?? 16) + 3,
+        })),
+        ...CSS_AT_RULES,
+      ]
+    : CSS_AT_RULES;
+
+  const pseudoPool: RawSuggestion[] = portugueseMode
+    ? [
+        ...PT_CSS_PSEUDO_SEEDS.map((s) => ({
+          label: s.label,
+          kind: 'keyword' as const,
+          detail: s.detail,
+          insertText: s.insertText ?? s.label,
+          baseBoost: (s.boost ?? 16) + 3,
+        })),
+        ...CSS_PSEUDOS,
+      ]
+    : CSS_PSEUDOS;
+
+  if (ctx.topScope !== 'rule') {
+    // Inside @media (...) or @supports (...) condition parens
+    if (ctx.inAtRuleConditionParens) {
+      const parenMatch = lineBefore.match(/\(([a-zA-Z\u00C0-\u024F-]*)$/);
+      if (parenMatch) {
+        const query = parenMatch[1];
+        const ptMediaProps: RawSuggestion[] = portugueseMode
+          ? [
+              {label: 'largura-max', kind: 'prop', detail: 'max-width', insertText: 'largura-max: $0', baseBoost: 26},
+              {label: 'largura-min', kind: 'prop', detail: 'min-width', insertText: 'largura-min: $0', baseBoost: 24},
+            ]
+          : [];
+        return rankSuggestions(
+          [...ptMediaProps, ...CSS_MEDIA_FEATURE_SUGGESTIONS],
+          query,
+          cursorPos - query.length,
+          cursorPos
+        );
+      }
+    }
+
+    // Inside @keyframes { ... }
+    if (ctx.inKeyframesContainer) {
+      const kfMatch = lineBefore.match(/([a-zA-Z0-9%]*)$/);
+      const query = kfMatch ? kfMatch[1] : '';
+      if (query || manual) {
+        const kfCandidates: RawSuggestion[] = [
+          ...(portugueseMode
+            ? [
+                {label: 'de', kind: 'keyword' as const, detail: 'Estado inicial (from)', insertText: 'de {\n  $0\n}', baseBoost: 26},
+                {label: 'para', kind: 'keyword' as const, detail: 'Estado final (to)', insertText: 'para {\n  $0\n}', baseBoost: 25},
+              ]
+            : []),
+          {label: 'from', kind: 'keyword', detail: 'Início da animação (0%)', insertText: 'from {\n  $0\n}', baseBoost: 22},
+          {label: 'to', kind: 'keyword', detail: 'Fim da animação (100%)', insertText: 'to {\n  $0\n}', baseBoost: 21},
+          {label: '0%', kind: 'keyword', detail: 'Quadro inicial', insertText: '0% {\n  $0\n}', baseBoost: 16},
+          {label: '50%', kind: 'keyword', detail: 'Meio da animação', insertText: '50% {\n  $0\n}', baseBoost: 16},
+          {label: '100%', kind: 'keyword', detail: 'Quadro final', insertText: '100% {\n  $0\n}', baseBoost: 16},
+        ];
+        return rankSuggestions(kfCandidates, query, cursorPos - query.length, cursorPos);
+      }
+    }
+
     // At-rule after @
-    const atMatch = lineBefore.match(/@([a-zA-Z-]*)$/);
+    const atMatch = lineBefore.match(/@([a-zA-Z\u00C0-\u024F-]*)$/);
     if (atMatch) {
       const replaceStart = cursorPos - atMatch[0].length;
-      return rankSuggestions(CSS_AT_RULES, `@${atMatch[1]}`, replaceStart, cursorPos);
+      return rankSuggestions(atRulesPool, `@${atMatch[1]}`, replaceStart, cursorPos);
     }
 
     // Pseudo-class / pseudo-element after :
-    const pseudoMatch = lineBefore.match(/(::?[a-zA-Z-]*)$/);
+    const pseudoMatch = lineBefore.match(/(::?[a-zA-Z\u00C0-\u024F-]*)$/);
     if (pseudoMatch) {
       const replaceStart = cursorPos - pseudoMatch[1].length;
-      return rankSuggestions(CSS_PSEUDOS, pseudoMatch[1], replaceStart, cursorPos);
+      return rankSuggestions(pseudoPool, pseudoMatch[1], replaceStart, cursorPos);
+    }
+
+    const hasTrailingBrace = /^[ \t]*[\{,:]/.test(after);
+
+    // Class selector `.className` from HTML
+    const classMatch = lineBefore.match(/\.([a-zA-Z\u00C0-\u024F0-9_-]*)$/);
+    if (classMatch) {
+      const htmlClasses = Array.from(extractHtmlClasses(htmlCode, portugueseMode));
+      if (htmlClasses.length > 0) {
+        const replaceStart = cursorPos - classMatch[0].length;
+        const candidates: RawSuggestion[] = htmlClasses.map((cls) => ({
+          label: `.${cls}`,
+          kind: 'var',
+          detail: 'Classe encontrada no HTML',
+          insertText: hasTrailingBrace ? `.${cls}` : `.${cls} {\n  $0\n}`,
+          baseBoost: 24,
+        }));
+        return rankSuggestions(candidates, `.${classMatch[1]}`, replaceStart, cursorPos);
+      }
+    }
+
+    // ID selector `#idName` from HTML
+    const idMatch = lineBefore.match(/#([a-zA-Z\u00C0-\u024F0-9_-]*)$/);
+    if (idMatch) {
+      const htmlIds = Array.from(extractHtmlIds(htmlCode, portugueseMode));
+      if (htmlIds.length > 0) {
+        const replaceStart = cursorPos - idMatch[0].length;
+        const candidates: RawSuggestion[] = htmlIds.map((id) => ({
+          label: `#${id}`,
+          kind: 'var',
+          detail: 'ID encontrado no HTML',
+          insertText: hasTrailingBrace ? `#${id}` : `#${id} {\n  $0\n}`,
+          baseBoost: 24,
+        }));
+        return rankSuggestions(candidates, `#${idMatch[1]}`, replaceStart, cursorPos);
+      }
+    }
+
+    // Bare word at top-level / @media level: suggest tag selectors + CSS properties
+    const bareMatch = lineBefore.match(/(?:^|[\s,>+~])([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)$/);
+    if (bareMatch) {
+      const query = bareMatch[1];
+      if (query.length >= 2 || manual) {
+        const replaceStart = cursorPos - query.length;
+        const ptTagSelectors: RawSuggestion[] = portugueseMode
+          ? PT_HTML_TAG_SEEDS.map((s) => ({
+              label: s.label,
+              kind: 'tag' as const,
+              detail: `Seletor em português (${s.target})`,
+              insertText: hasTrailingBrace ? s.label : `${s.label} {\n  $0\n}`,
+              baseBoost: (s.boost ?? 14) + 5,
+            }))
+          : [];
+        const tagSelectors: RawSuggestion[] = CSS_SELECTOR_TAG_POOL.map((t) => ({
+          ...t,
+          insertText: hasTrailingBrace ? t.label : t.insertText,
+          baseBoost: (t.baseBoost ?? 14) + 2,
+        }));
+        const fallbackProps: RawSuggestion[] = allPropCandidates.map((p) => ({
+          ...p,
+          baseBoost: Math.max(2, (p.baseBoost ?? 10) - 8),
+        }));
+        return rankSuggestions(
+          [...ptTagSelectors, ...tagSelectors, ...fallbackProps],
+          query,
+          replaceStart,
+          cursorPos
+        );
+      }
     }
 
     if (manual) {
-      const tokenMatch = lineBefore.match(/([a-zA-Z@:-]*)$/);
+      const tokenMatch = lineBefore.match(/([a-zA-Z\u00C0-\u024F@.:#-]*)$/);
       const query = tokenMatch ? tokenMatch[1] : '';
+      const htmlClasses = Array.from(extractHtmlClasses(htmlCode, portugueseMode)).map(
+        (cls): RawSuggestion => ({
+          label: `.${cls}`,
+          kind: 'var',
+          detail: 'Classe encontrada no HTML',
+          insertText: hasTrailingBrace ? `.${cls}` : `.${cls} {\n  $0\n}`,
+          baseBoost: 24,
+        })
+      );
+      const htmlIds = Array.from(extractHtmlIds(htmlCode, portugueseMode)).map(
+        (id): RawSuggestion => ({
+          label: `#${id}`,
+          kind: 'var',
+          detail: 'ID encontrado no HTML',
+          insertText: hasTrailingBrace ? `#${id}` : `#${id} {\n  $0\n}`,
+          baseBoost: 22,
+        })
+      );
       return rankSuggestions(
-        [...CSS_AT_RULES, ...CSS_PSEUDOS],
+        [...htmlClasses, ...htmlIds, ...CSS_SELECTOR_TAG_POOL, ...atRulesPool, ...pseudoPool],
         query,
         cursorPos - query.length,
         cursorPos
@@ -749,38 +1330,67 @@ function getCssSuggestions(
     return null;
   }
 
-  // Inside `{ ... }`: check current statement since last `{`, `;`, or `}`
-  const lastDelim = Math.max(
-    before.lastIndexOf('{'),
-    before.lastIndexOf(';'),
-    before.lastIndexOf('}')
-  );
-  const statementBefore = before.slice(lastDelim + 1);
+  // Inside `{ ... }` declaration block
+  const statementBefore = getCurrentCssDeclarationStatement(ctx.maskedBefore);
   const colonIdx = statementBefore.indexOf(':');
 
   if (colonIdx !== -1) {
     // Property value completion
-    const propName = statementBefore.slice(0, colonIdx).trim().toLowerCase();
+    const rawPropName = statementBefore.slice(0, colonIdx).trim().toLowerCase();
+    const resolvedProp = portugueseMode
+      ? resolvePtCssPropToEnglish(rawPropName)
+      : rawPropName;
     const afterColon = statementBefore.slice(colonIdx + 1);
-    const valMatch = afterColon.match(/([a-zA-Z0-9#-]*)$/);
+    const valMatch = afterColon.match(/([a-zA-Z\u00C0-\u024F0-9#.-]*)$/);
     const valQuery = valMatch ? valMatch[1] : '';
-    if (!valQuery && !manual && !afterColon.endsWith(' ')) {
-      return null;
-    }
-    if (!valQuery && !manual && afterColon.trim().length > 0) {
+    const rightAfterColonNoSpace = afterColon === '';
+    const afterSpaceOrComma = /[\s,]$/.test(afterColon);
+
+    if (!valQuery && !manual && !rightAfterColonNoSpace && !afterSpaceOrComma) {
       return null;
     }
 
-    const specificValues = CSS_VALUES_BY_PROP[propName] ?? [];
+    const ptSpecificValues = portugueseMode
+      ? PT_CSS_VALUES_BY_PROP[resolvedProp] ?? []
+      : [];
+    const specificValues = CSS_VALUES_BY_PROP[resolvedProp] ?? [];
+    const ptColorValues =
+      portugueseMode &&
+      (resolvedProp === 'color' ||
+        resolvedProp === 'background-color' ||
+        resolvedProp === 'background' ||
+        resolvedProp === 'border-color' ||
+        resolvedProp === 'border')
+        ? PT_CSS_STANDARD_COLORS
+        : [];
+    const leadingSpace = rightAfterColonNoSpace ? ' ' : '';
+
     const candidates: RawSuggestion[] = [
+      ...ptSpecificValues.map((val, idx) => ({
+        label: val.replace('$0', ''),
+        kind: 'value' as const,
+        detail: `Valor em português para ${rawPropName}`,
+        insertText: `${leadingSpace}${val}`,
+        baseBoost: 34 - idx,
+      })),
+      ...ptColorValues.map((val, idx) => ({
+        label: val,
+        kind: 'value' as const,
+        detail: `Cor em português`,
+        insertText: `${leadingSpace}${val}`,
+        baseBoost: 28 - idx,
+      })),
       ...specificValues.map((val, idx) => ({
         label: val.replace('$0', ''),
         kind: 'value' as const,
-        detail: `Valor de ${propName}`,
-        insertText: val,
-        baseBoost: 28 - idx,
+        detail: `Valor de ${rawPropName}`,
+        insertText: `${leadingSpace}${val}`,
+        baseBoost: 24 - idx,
       })),
-      ...CSS_GENERIC_VALUES,
+      ...CSS_GENERIC_VALUES.map((item) => ({
+        ...item,
+        insertText: `${leadingSpace}${item.insertText}`,
+      })),
     ];
     return rankSuggestions(
       candidates,
@@ -791,21 +1401,12 @@ function getCssSuggestions(
   }
 
   // Property name completion
-  const propMatch = statementBefore.match(/([a-zA-Z-]+)$/);
+  const propMatch = statementBefore.match(/([a-zA-Z\u00C0-\u024F-]+)$/);
   const propQuery = propMatch ? propMatch[1] : '';
   if (!propQuery && !manual) return null;
 
-  const hasTrailingColonOrSemi = /^[ \t]*[:;]/.test(after);
-  const candidates: RawSuggestion[] = CSS_PROPERTY_ITEMS.map((prop) => ({
-    label: prop.name,
-    kind: 'prop',
-    detail: prop.detail,
-    insertText: hasTrailingColonOrSemi ? prop.name : `${prop.name}: $0;`,
-    baseBoost: prop.boost ?? 10,
-  }));
-
   return rankSuggestions(
-    candidates,
+    allPropCandidates,
     propQuery,
     cursorPos - propQuery.length,
     cursorPos
@@ -815,7 +1416,7 @@ function getCssSuggestions(
 function extractDeclaredJsSymbols(js: string): string[] {
   const symbols = new Set<string>();
   const declRegex =
-    /\b(?:const|let|var|function\*?|class)\s+([a-zA-Z_$][\w$]*)/g;
+    /(?:constante|vari[aá]vel|fun[cç][aã]o\*?|classe|const|let|var|function\*?|class)\s+([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)/g;
   let m: RegExpExecArray | null;
   while ((m = declRegex.exec(js)) !== null) {
     symbols.add(m[1]);
@@ -827,7 +1428,8 @@ function getJsSuggestions(
   code: string,
   cursorPos: number,
   htmlCode: string,
-  manual: boolean
+  manual: boolean,
+  portugueseMode: boolean
 ): AutocompleteResult | null {
   const before = code.slice(0, cursorPos);
   const lineStart = before.lastIndexOf('\n') + 1;
@@ -838,13 +1440,13 @@ function getJsSuggestions(
     return null;
   }
 
-  // 1) HTML ID completion inside document.getElementById('...') or querySelector('#...')
+  // 1) HTML ID completion inside getElementById/obterPorId or querySelector/selecionar('#...')
   const domIdMatch = lineBefore.match(
-    /(?:getElementById\(\s*['"]|querySelector(?:All)?\(\s*['"]#)([a-zA-Z0-9_-]*)$/
+    /(?:(?:getElementById|obterPorId|pegarPorId)\(\s*['"]|(?:querySelector(?:All)?|selecionar(?:Todos)?)\(\s*['"]#)([a-zA-Z\u00C0-\u024F0-9_-]*)$/
   );
   if (domIdMatch) {
     const query = domIdMatch[1];
-    const htmlIds = Array.from(extractHtmlIds(htmlCode));
+    const htmlIds = Array.from(extractHtmlIds(htmlCode, portugueseMode));
     if (htmlIds.length > 0) {
       const candidates: RawSuggestion[] = htmlIds.map((id) => ({
         label: id,
@@ -863,19 +1465,49 @@ function getJsSuggestions(
     return null;
   }
 
-  // 2) Member completion after `.` (e.g. `document.qu` or `lista.`)
-  const memberMatch = lineBefore.match(/([a-zA-Z_$][\w$]*)\s*\.\s*([a-zA-Z_$][\w$]*)?$/);
+  // 2) Member completion after `.` (e.g. `document.qu` or `documento.sel`)
+  const memberMatch = lineBefore.match(
+    /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)\s*\.\s*([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)?$/
+  );
   if (memberMatch) {
-    const receiver = memberMatch[1];
+    const rawReceiver = memberMatch[1];
+    const resolvedReceiver = portugueseMode
+      ? resolvePtJsReceiverToEnglish(rawReceiver)
+      : rawReceiver;
     const query = memberMatch[2] ?? '';
     const replaceStart = cursorPos - query.length;
-    const mapped = JS_MEMBER_MAP[receiver];
-    const candidates = mapped ? [...mapped, ...JS_GENERIC_MEMBERS] : JS_GENERIC_MEMBERS;
+    const mapped = JS_MEMBER_MAP[resolvedReceiver];
+    const ptMapped = portugueseMode
+      ? (PT_JS_MEMBER_SEEDS_BY_RECEIVER[resolvedReceiver] ?? []).map((s) => ({
+          label: s.label,
+          kind: 'method' as const,
+          detail: s.detail,
+          insertText: s.insertText ?? s.label,
+          baseBoost: (s.boost ?? 18) + 4,
+        }))
+      : [];
+    const ptGeneric = portugueseMode
+      ? PT_JS_GENERIC_MEMBER_SEEDS.map((s) => ({
+          label: s.label,
+          kind: 'method' as const,
+          detail: s.detail,
+          insertText: s.insertText ?? s.label,
+          baseBoost: (s.boost ?? 16) + 2,
+        }))
+      : [];
+    const candidates = [
+      ...ptMapped,
+      ...(mapped ?? []),
+      ...ptGeneric,
+      ...JS_GENERIC_MEMBERS,
+    ];
     return rankSuggestions(candidates, query, replaceStart, cursorPos);
   }
 
   // 3) Identifier / keyword / snippet completion
-  const identMatch = lineBefore.match(/([a-zA-Z_$][\w$]*)$/);
+  const identMatch = lineBefore.match(
+    /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)$/
+  );
   const query = identMatch ? identMatch[1] : '';
   if (!manual && query.length < 2) {
     return null;
@@ -892,8 +1524,25 @@ function getJsSuggestions(
       baseBoost: 18,
     }));
 
+  const ptTopLevel: RawSuggestion[] = portugueseMode
+    ? PT_JS_TOP_LEVEL_SEEDS.map((s) => ({
+        label: s.label,
+        kind:
+          s.target === 'if' || s.target === 'for' || s.target === 'while' || s.target === 'try' || s.target === 'class' || s.target === 'function'
+            ? 'snippet'
+            : s.target === 'const' || s.target === 'let' || s.target === 'return' || s.target === 'else' || s.target === 'await' || s.target === 'async'
+            ? 'keyword'
+            : s.insertText?.includes('(')
+            ? 'fn'
+            : 'var',
+        detail: s.detail,
+        insertText: s.insertText ?? s.label,
+        baseBoost: (s.boost ?? 18) + 3,
+      }))
+    : [];
+
   return rankSuggestions(
-    [...localCandidates, ...JS_TOP_LEVEL],
+    [...localCandidates, ...ptTopLevel, ...JS_TOP_LEVEL],
     query,
     cursorPos - query.length,
     cursorPos
@@ -905,17 +1554,18 @@ export function getAutocompleteSuggestions(
   code: string,
   cursorPos: number,
   htmlCode = '',
-  manual = false
+  manual = false,
+  portugueseMode = false
 ): AutocompleteResult | null {
   if (cursorPos < 0 || cursorPos > code.length) return null;
 
   if (tab === 'html') {
-    return getHtmlSuggestions(code, cursorPos, manual);
+    return getHtmlSuggestions(code, cursorPos, manual, portugueseMode);
   }
   if (tab === 'css') {
-    return getCssSuggestions(code, cursorPos, manual);
+    return getCssSuggestions(code, cursorPos, htmlCode, manual, portugueseMode);
   }
-  return getJsSuggestions(code, cursorPos, htmlCode, manual);
+  return getJsSuggestions(code, cursorPos, htmlCode, manual, portugueseMode);
 }
 
 export function applyAutocompleteInsertion(

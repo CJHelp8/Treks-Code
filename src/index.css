@@ -5,7 +5,8 @@
   :root {
     --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-water: cubic-bezier(0.22, 1.08, 0.36, 1);
     --ease-in-out-clean: cubic-bezier(0.4, 0, 0.2, 1);
   }
 
@@ -56,331 +57,552 @@
 }
 
 @keyframes treks-modal-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.975);
+    transform: translate3d(0, 22px, 0) scale(0.975);
   }
-  to {
+  55% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes treks-modal-out {
-  from {
+  0% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
-  to {
+  100% {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translate3d(0, 16px, 0) scale(0.98);
   }
 }
 
 @keyframes treks-drawer-in {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
+  0% {
+    opacity: 0.4;
+    transform: translate3d(100%, 0, 0);
   }
-  to {
+  40% {
     opacity: 1;
-    transform: translateX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-drawer-out {
-  from {
+  0% {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
-  to {
-    opacity: 0;
-    transform: translateX(24px);
+  100% {
+    opacity: 0.35;
+    transform: translate3d(100%, 0, 0);
   }
 }
 
 @keyframes treks-dropdown-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(-4px) scale(0.97);
+    transform: translate3d(0, -10px, 0) scale(0.97);
   }
-  to {
+  55% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes treks-dropdown-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.975);
   }
 }
 
 @keyframes treks-slide-down {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translate3d(0, -14px, 0);
   }
-  to {
+  55% {
     opacity: 1;
-    transform: translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-slide-up {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 20px, 0);
   }
-  to {
+  50% {
     opacity: 1;
-    transform: translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes treks-console-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
   }
 }
 
 @keyframes treks-toast-out {
-  from {
+  0% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
-  to {
+  100% {
     opacity: 0;
-    transform: translateY(6px) scale(0.97);
+    transform: translate3d(0, 14px, 0) scale(0.97);
   }
 }
 
 @keyframes treks-chip-in {
-  from {
+  0% {
     opacity: 0;
-    transform: scale(0.92);
+    transform: translate3d(-8px, 0, 0) scale(0.94);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes treks-page-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate3d(0, 14px, 0);
   }
-  to {
+  50% {
     opacity: 1;
-    transform: translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-tabbar-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(-3px);
+    transform: translate3d(0, -6px, 0);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-tab-next-a {
-  from {
-    opacity: 0.35;
-    transform: translateX(10px);
+  0% {
+    opacity: 0;
+    transform: translate3d(14%, 0, 0);
   }
-  to {
+  42% {
     opacity: 1;
-    transform: translateX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-tab-next-b {
-  from {
-    opacity: 0.35;
-    transform: translateX(10px);
+  0% {
+    opacity: 0;
+    transform: translate3d(14%, 0, 0);
   }
-  to {
+  42% {
     opacity: 1;
-    transform: translateX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-tab-prev-a {
-  from {
-    opacity: 0.35;
-    transform: translateX(-10px);
+  0% {
+    opacity: 0;
+    transform: translate3d(-14%, 0, 0);
   }
-  to {
+  42% {
     opacity: 1;
-    transform: translateX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-tab-prev-b {
-  from {
-    opacity: 0.35;
-    transform: translateX(-10px);
+  0% {
+    opacity: 0;
+    transform: translate3d(-14%, 0, 0);
   }
-  to {
+  42% {
     opacity: 1;
-    transform: translateX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes treks-water-sweep-next-a {
+  0% {
+    opacity: 0;
+    transform: translate3d(-110%, 0, 0) skewX(-12deg);
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(140%, 0, 0) skewX(-12deg);
+  }
+}
+
+@keyframes treks-water-sweep-next-b {
+  0% {
+    opacity: 0;
+    transform: translate3d(-110%, 0, 0) skewX(-12deg);
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(140%, 0, 0) skewX(-12deg);
+  }
+}
+
+@keyframes treks-water-sweep-prev-a {
+  0% {
+    opacity: 0;
+    transform: translate3d(140%, 0, 0) skewX(12deg);
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-110%, 0, 0) skewX(12deg);
+  }
+}
+
+@keyframes treks-water-sweep-prev-b {
+  0% {
+    opacity: 0;
+    transform: translate3d(140%, 0, 0) skewX(12deg);
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-110%, 0, 0) skewX(12deg);
   }
 }
 
 @keyframes treks-mode-switch-a {
-  from {
-    opacity: 0.25;
-    transform: translateY(7px) scale(0.994);
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
   }
-  to {
+  50% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-mode-switch-b {
-  from {
-    opacity: 0.25;
-    transform: translateY(7px) scale(0.994);
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
   }
-  to {
+  50% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-content-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translate3d(12px, 0, 0);
   }
-  to {
+  50% {
     opacity: 1;
-    transform: translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes treks-pop-in {
-  from {
+  0% {
     opacity: 0;
-    transform: scale(0.9);
+    transform: scale(0.88);
   }
-  to {
+  100% {
     opacity: 1;
     transform: scale(1);
   }
 }
 
 @keyframes treks-collapse-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(-4px) scaleY(0.97);
+    transform: translate3d(0, -10px, 0) scaleY(0.96);
   }
-  to {
+  55% {
     opacity: 1;
-    transform: translateY(0) scaleY(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
   }
 }
 
 @keyframes treks-iframe-in {
-  from {
-    opacity: 0.45;
+  0% {
+    opacity: 0.35;
+    transform: translate3d(0, 8px, 0);
   }
-  to {
+  100% {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .anim-backdrop-in {
-  animation: treks-fade-in 180ms var(--ease-out-expo) both;
+  animation: treks-fade-in 320ms var(--ease-out-expo) both;
 }
 
 .anim-backdrop-out {
-  animation: treks-fade-out 150ms ease-in both;
+  animation: treks-fade-out 220ms ease-in both;
 }
 
 .anim-modal-in {
-  animation: treks-modal-in 210ms var(--ease-out-expo) both;
+  animation: treks-modal-in 420ms var(--ease-out-expo) both;
 }
 
 .anim-modal-out {
-  animation: treks-modal-out 150ms ease-in both;
+  animation: treks-modal-out 220ms ease-in both;
 }
 
 .anim-drawer-in {
-  animation: treks-drawer-in 240ms var(--ease-out-expo) both;
+  animation: treks-drawer-in 460ms var(--ease-out-expo) both;
 }
 
 .anim-drawer-out {
-  animation: treks-drawer-out 170ms ease-in both;
+  animation: treks-drawer-out 260ms ease-in both;
 }
 
 .anim-dropdown-in {
-  animation: treks-dropdown-in 170ms var(--ease-out-expo) both;
+  animation: treks-dropdown-in 340ms var(--ease-out-expo) both;
+}
+
+.anim-dropdown-out {
+  animation: treks-dropdown-out 200ms ease-in both;
 }
 
 .anim-slide-down {
-  animation: treks-slide-down 180ms var(--ease-out-expo) both;
+  animation: treks-slide-down 360ms var(--ease-out-expo) both;
 }
 
 .anim-slide-up {
-  animation: treks-slide-up 180ms var(--ease-out-expo) both;
+  animation: treks-slide-up 380ms var(--ease-out-expo) both;
+}
+
+.anim-console-out {
+  animation: treks-console-out 220ms ease-in both;
 }
 
 .anim-toast-out {
-  animation: treks-toast-out 150ms ease-in both;
+  animation: treks-toast-out 220ms ease-in both;
 }
 
 .anim-chip-in {
-  animation: treks-chip-in 160ms var(--ease-out-expo) both;
+  animation: treks-chip-in 320ms var(--ease-out-expo) both;
 }
 
 .anim-page-in {
-  animation: treks-page-in 190ms var(--ease-out-expo) both;
+  animation: treks-page-in 440ms var(--ease-out-expo) both;
 }
 
 .anim-tabbar-in {
-  animation: treks-tabbar-in 190ms var(--ease-out-expo) both;
+  animation: treks-tabbar-in 340ms var(--ease-out-expo) both;
 }
 
 .anim-tab-next-a {
-  animation: treks-tab-next-a 190ms var(--ease-out-expo) both;
+  animation: treks-tab-next-a 480ms var(--ease-out-expo) both;
 }
 
 .anim-tab-next-b {
-  animation: treks-tab-next-b 190ms var(--ease-out-expo) both;
+  animation: treks-tab-next-b 480ms var(--ease-out-expo) both;
 }
 
 .anim-tab-prev-a {
-  animation: treks-tab-prev-a 190ms var(--ease-out-expo) both;
+  animation: treks-tab-prev-a 480ms var(--ease-out-expo) both;
 }
 
 .anim-tab-prev-b {
-  animation: treks-tab-prev-b 190ms var(--ease-out-expo) both;
+  animation: treks-tab-prev-b 480ms var(--ease-out-expo) both;
+}
+
+.anim-water-sweep-next-a {
+  animation: treks-water-sweep-next-a 580ms var(--ease-out-expo) both;
+}
+
+.anim-water-sweep-next-b {
+  animation: treks-water-sweep-next-b 580ms var(--ease-out-expo) both;
+}
+
+.anim-water-sweep-prev-a {
+  animation: treks-water-sweep-prev-a 580ms var(--ease-out-expo) both;
+}
+
+.anim-water-sweep-prev-b {
+  animation: treks-water-sweep-prev-b 580ms var(--ease-out-expo) both;
 }
 
 .anim-mode-switch-a {
-  animation: treks-mode-switch-a 210ms var(--ease-out-expo) both;
+  animation: treks-mode-switch-a 380ms var(--ease-out-expo) both;
 }
 
 .anim-mode-switch-b {
-  animation: treks-mode-switch-b 210ms var(--ease-out-expo) both;
+  animation: treks-mode-switch-b 380ms var(--ease-out-expo) both;
 }
 
 .anim-content-in {
-  animation: treks-content-in 180ms var(--ease-out-expo) both;
+  animation: treks-content-in 400ms var(--ease-out-expo) both;
 }
 
 .anim-pop-in {
-  animation: treks-pop-in 160ms var(--ease-out-expo) both;
+  animation: treks-pop-in 280ms var(--ease-out-expo) both;
 }
 
 .anim-collapse-in {
-  animation: treks-collapse-in 190ms var(--ease-out-expo) both;
+  animation: treks-collapse-in 360ms var(--ease-out-expo) both;
   transform-origin: top;
 }
 
 .anim-iframe-in {
-  animation: treks-iframe-in 160ms var(--ease-out-expo) both;
+  animation: treks-iframe-in 380ms var(--ease-out-expo) both;
 }
 
-/* Subtle custom scrollbars for code editor and drawers */
+/* Desktop mouse hover: highlight interactive controls with a crisp white neon glow */
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  [role="button"],
+  [role="tab"],
+  [role="switch"] {
+    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+    transition-duration: 220ms;
+    transition-timing-function: var(--ease-out-expo);
+  }
+
+  /* Light surface neon white highlight */
+  :root:not(.dark) :is(
+    button:not(:disabled):not([role="option"]):not(.treks-no-neon),
+    a[href]:not(.treks-no-neon),
+    select:not(:disabled),
+    [role="button"]:not(.treks-no-neon),
+    [role="tab"],
+    [role="switch"]
+  ):hover,
+  [data-editor-surface="light"] :is(
+    button:not(:disabled):not([role="option"]):not(.treks-no-neon),
+    [role="tab"]
+  ):hover {
+    box-shadow:
+      0 0 0 1.5px rgba(255, 255, 255, 0.98),
+      0 0 10px 2px rgba(255, 255, 255, 0.95),
+      0 0 18px 2px rgba(100, 116, 139, 0.42),
+      inset 0 0 8px rgba(255, 255, 255, 0.9);
+  }
+
+  /* Dark surface neon white highlight */
+  .dark :is(
+    button:not(:disabled):not([role="option"]):not(.treks-no-neon),
+    a[href]:not(.treks-no-neon),
+    select:not(:disabled),
+    [role="button"]:not(.treks-no-neon),
+    [role="tab"],
+    [role="switch"]
+  ):hover,
+  [data-editor-surface="dark"] :is(
+    button:not(:disabled):not([role="option"]):not(.treks-no-neon),
+    [role="tab"]
+  ):hover {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.95),
+      0 0 10px rgba(255, 255, 255, 0.62),
+      0 0 22px rgba(255, 255, 255, 0.28),
+      inset 0 0 6px rgba(255, 255, 255, 0.16);
+  }
+
+  /* Inset neon glow for scrollable list items & autocomplete options so overflow doesn't clip */
+  :root:not(.dark) [role="option"]:hover {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.96),
+      inset 0 0 12px rgba(255, 255, 255, 0.85),
+      inset 0 0 0 2.5px rgba(100, 116, 139, 0.24);
+  }
+
+  .dark [role="option"]:hover {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+      inset 0 0 14px rgba(255, 255, 255, 0.24);
+  }
+}
+
+/* Ultra-thin scrollbars for code editor, panels, and drawers */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(115, 115, 115, 0.26) transparent;
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 4px;
+  height: 4px;
 }
 
 ::-webkit-scrollbar-track {
@@ -388,12 +610,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(115, 115, 115, 0.25);
+  background: rgba(115, 115, 115, 0.26);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(115, 115, 115, 0.42);
+  background: rgba(115, 115, 115, 0.45);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -4,32 +4,38 @@ export interface ShortcutActionMeta {
   id: ShortcutActionId;
   label: string;
   description: string;
-  group: 'project' | 'editor';
+  group: 'project' | 'view' | 'editor';
 }
 
 export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
   {
+    id: 'newDraft',
+    label: 'Novo rascunho',
+    description: 'Limpa o editor para iniciar um novo projeto',
+    group: 'project',
+  },
+  {
     id: 'save',
     label: 'Salvar projeto',
-    description: 'Salva o código atual na conta',
+    description: 'Salva o código atual na sua conta',
     group: 'project',
   },
   {
     id: 'run',
-    label: 'Executar código',
-    description: 'Executa ou reexecuta o projeto',
-    group: 'project',
-  },
-  {
-    id: 'openDictionary',
-    label: 'Dicionário HTML, CSS e JS',
-    description: 'Abre ou fecha o dicionário de palavras',
+    label: 'Executar em página inteira',
+    description: 'Abre o resultado do código em página inteira',
     group: 'project',
   },
   {
     id: 'openSaved',
     label: 'Códigos salvos',
-    description: 'Abre ou fecha a gaveta de projetos',
+    description: 'Abre ou fecha a lista de códigos salvos',
+    group: 'project',
+  },
+  {
+    id: 'openDictionary',
+    label: 'Dicionário PT ↔ EN',
+    description: 'Abre o guia de termos em português e inglês',
     group: 'project',
   },
   {
@@ -39,9 +45,51 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
     group: 'project',
   },
   {
+    id: 'toggleSplitPreview',
+    label: 'Tela dividida (visualização ao lado)',
+    description: 'Mostra ou oculta a visualização ao lado do código',
+    group: 'view',
+  },
+  {
+    id: 'toggleFullscreen',
+    label: 'Modo foco',
+    description: 'Mostra somente o painel de código e a visualização prévia',
+    group: 'view',
+  },
+  {
+    id: 'toggleVisualEdit',
+    label: 'Editar página sem código',
+    description: 'Ativa ou encerra o editor visual na visualização',
+    group: 'view',
+  },
+  {
+    id: 'toggleTheme',
+    label: 'Alternar tema claro/escuro',
+    description: 'Troca entre o modo claro e o modo escuro',
+    group: 'view',
+  },
+  {
+    id: 'formatCode',
+    label: 'Auto-formatar código',
+    description: 'Organiza a indentação e o espaçamento da aba atual',
+    group: 'editor',
+  },
+  {
+    id: 'splitHtml',
+    label: 'Separar código em HTML, CSS e JS',
+    description: 'Extrai estilos e scripts de um HTML único para as abas',
+    group: 'editor',
+  },
+  {
+    id: 'toggleLock',
+    label: 'Trancar ou abrir cadeado',
+    description: 'Bloqueia ou libera o código contra alterações acidentais',
+    group: 'editor',
+  },
+  {
     id: 'autocomplete',
     label: 'Sugestões de código',
-    description: 'Abre o autocomplete no cursor',
+    description: 'Abre o autocomplete na posição do cursor',
     group: 'editor',
   },
   {
@@ -53,7 +101,7 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
   {
     id: 'replace',
     label: 'Buscar e substituir',
-    description: 'Abre busca com substituição',
+    description: 'Abre a busca com substituição de texto',
     group: 'editor',
   },
 ];
@@ -66,14 +114,22 @@ export function isMacPlatform(): boolean {
 export function getDefaultShortcuts(): ShortcutMap {
   const mac = isMacPlatform();
   return {
+    newDraft: {key: 'n', ctrl: false, alt: true, shift: true, meta: false},
     save: {key: 's', ctrl: !mac, alt: false, shift: false, meta: mac},
     run: {key: 'enter', ctrl: !mac, alt: false, shift: false, meta: mac},
+    openSaved: {key: 'o', ctrl: !mac, alt: false, shift: true, meta: mac},
+    openDictionary: {key: 'd', ctrl: false, alt: true, shift: true, meta: false},
+    openSettings: {key: ',', ctrl: !mac, alt: false, shift: false, meta: mac},
+    toggleSplitPreview: {key: '\\', ctrl: !mac, alt: false, shift: false, meta: mac},
+    toggleFullscreen: {key: 'enter', ctrl: false, alt: true, shift: true, meta: false},
+    toggleVisualEdit: {key: 'v', ctrl: false, alt: true, shift: true, meta: false},
+    toggleTheme: {key: 't', ctrl: false, alt: true, shift: true, meta: false},
+    formatCode: {key: 'f', ctrl: false, alt: true, shift: true, meta: false},
+    splitHtml: {key: 's', ctrl: false, alt: true, shift: true, meta: false},
+    toggleLock: {key: 'l', ctrl: false, alt: true, shift: true, meta: false},
     autocomplete: {key: 'space', ctrl: true, alt: false, shift: false, meta: false},
     find: {key: 'f', ctrl: !mac, alt: false, shift: false, meta: mac},
     replace: {key: 'h', ctrl: !mac, alt: false, shift: false, meta: mac},
-    openDictionary: {key: 'd', ctrl: false, alt: true, shift: false, meta: false},
-    openSaved: {key: 'o', ctrl: !mac, alt: false, shift: true, meta: mac},
-    openSettings: {key: ',', ctrl: !mac, alt: false, shift: false, meta: mac},
   };
 }
 

@@ -1,11 +1,36 @@
+import {translatePortugueseCode} from './portugueseCode';
+import {annotatePreviewHtml, buildVisualEditOverlayScript} from './visualEdit';
+
+export interface PreviewDocumentOptions {
+  visualEdit?: boolean;
+  initialSelectedPath?: string | null;
+}
+
 export function buildPreviewDocument(
   html: string,
   css: string,
   js: string,
-  runId: string
+  runId: string,
+  portugueseMode = false,
+  options?: PreviewDocumentOptions
 ): string {
+  const visualEdit = Boolean(options?.visualEdit);
+  const resolved = portugueseMode
+    ? (() => {
+        const translated = translatePortugueseCode('', css, js);
+        const resolvedHtml = visualEdit
+          ? annotatePreviewHtml(html, true)
+          : translatePortugueseCode(html, '', '').html;
+        return {html: resolvedHtml, css: translated.css, js: translated.js};
+      })()
+    : {
+        html: visualEdit ? annotatePreviewHtml(html, false) : html,
+        css,
+        js,
+      };
+
   // Escape closing script tags inside user JS to avoid breaking the outer <script> block
-  const safeJs = js.replace(/<\/script>/gi, '<\\/script>');
+  const safeJs = resolved.js.replace(/<\/script>/gi, '<\\/script>');
 
   const bridgeScript = `
 (function () {
@@ -55,25 +80,32 @@ export function buildPreviewDocument(
 })();
 `;
 
+  const visualEditScriptTag = visualEdit
+    ? `\n  <script data-treks-internal="true">${buildVisualEditOverlayScript(
+        runId,
+        options?.initialSelectedPath ?? null
+      )}</script>`
+    : '';
+
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <style>
-${css}
+${resolved.css}
   </style>
 </head>
 <body>
-${html}
-  <script>${bridgeScript}</script>
-  <script>
+${resolved.html}
+  <script data-treks-internal="true">${bridgeScript}</script>
+  <script data-treks-internal="true">
 try {
 ${safeJs}
 } catch (err) {
   console.error(err && err.message ? err.message : String(err));
 }
-  </script>
+  </script>${visualEditScriptTag}
 </body>
 </html>`;
 }
@@ -82,10 +114,12 @@ export function buildStandaloneHtml(
   title: string,
   html: string,
   css: string,
-  js: string
+  js: string,
+  portugueseMode = false
 ): string {
-  const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;') || 'Projeto Treks';
-  const safeJs = js.replace(/<\/script>/gi, '<\\/script>');
+  const resolved = portugueseMode ? translatePortugueseCode(html, css, js) : {html, css, js};
+  const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;') || 'Projeto Treks Code';
+  const safeJs = resolved.js.replace(/<\/script>/gi, '<\\/script>');
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -93,11 +127,11 @@ export function buildStandaloneHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${safeTitle}</title>
   <style>
-${css}
+${resolved.css}
   </style>
 </head>
 <body>
-${html}
+${resolved.html}
   <script>
 ${safeJs}
   </script>

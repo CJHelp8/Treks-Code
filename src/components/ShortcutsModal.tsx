@@ -21,7 +21,7 @@ interface ShortcutGroup {
 }
 
 export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps) {
-  const {shouldRender, state} = useAnimatedPresence(isOpen, 150);
+  const {shouldRender, state} = useAnimatedPresence(isOpen, 235);
 
   const groups: ShortcutGroup[] = React.useMemo(() => {
     const projectItems: ShortcutItem[] = SHORTCUT_ACTIONS.filter(
@@ -30,10 +30,17 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
       description: a.label,
       keys: formatShortcutKeys(shortcuts[a.id]),
     }));
-    projectItems.push({
-      description: 'Fechar painéis ou voltar da execução',
-      keys: ['Esc'],
-    });
+
+    const viewItems: ShortcutItem[] = [
+      ...SHORTCUT_ACTIONS.filter((a) => a.group === 'view').map((a) => ({
+        description: a.label,
+        keys: formatShortcutKeys(shortcuts[a.id]),
+      })),
+      {
+        description: 'Fechar janelas, sair do modo foco ou voltar da execução',
+        keys: ['Esc'],
+      },
+    ];
 
     const editorItems: ShortcutItem[] = [
       ...SHORTCUT_ACTIONS.filter((a) => a.group === 'editor').map((a) => ({
@@ -46,7 +53,8 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
     ];
 
     return [
-      {title: 'Ações do projeto', items: projectItems},
+      {title: 'Projeto e navegação', items: projectItems},
+      {title: 'Visualização e tema', items: viewItems},
       {title: 'Editor de código', items: editorItems},
       {
         title: 'Seleção e texto',
@@ -65,7 +73,7 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 ${
         isClosing ? 'pointer-events-none' : ''
       }`}
       role="dialog"
@@ -73,7 +81,7 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
       aria-label="Atalhos de teclado"
     >
       <div
-        className={`fixed inset-0 bg-neutral-950/35 dark:bg-black/65 backdrop-blur-[1px] ${
+        className={`fixed inset-0 bg-neutral-950/35 dark:bg-black/65 ${
           isClosing ? 'anim-backdrop-out' : 'anim-backdrop-in'
         }`}
         onClick={onClose}
@@ -84,7 +92,7 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
           isClosing ? 'anim-modal-out' : 'anim-modal-in'
         }`}
       >
-        <div className="px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Keyboard className="w-4 h-4 text-neutral-700 dark:text-neutral-300 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
@@ -100,14 +108,15 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
           <button
             type="button"
             onClick={onClose}
+            data-tooltip="Fechar atalhos de teclado"
             aria-label="Fechar atalhos de teclado"
-            className="p-2 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-90 cursor-pointer shrink-0"
+            className="h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-90 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
           {groups.map((group, groupIndex) => (
             <div key={group.title} className="space-y-2.5">
               {groupIndex > 0 && (
@@ -148,14 +157,15 @@ export function ShortcutsModal({isOpen, shortcuts, onClose}: ShortcutsModalProps
           ))}
         </div>
 
-        <div className="px-6 py-3.5 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/40 flex items-center justify-between gap-4">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
           <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
             Personalize seus atalhos a qualquer momento em Configurações.
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+            data-tooltip="Fechar janela"
+            className="h-9 sm:h-auto w-full sm:w-auto px-4 sm:py-1.5 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 dark:bg-sky-500 dark:text-neutral-950 dark:hover:bg-sky-400 transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Entendi
           </button>

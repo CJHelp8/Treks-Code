@@ -1,4 +1,5 @@
 import {
+  InitialEditorLayout,
   ShortcutMap,
   Snippet,
   SoundSettings,
@@ -15,6 +16,10 @@ const SYNTAX_THEME_KEY = 'traco_syntax_theme_v1';
 const SHORTCUTS_KEY = 'traco_shortcuts_v1';
 const SOUND_KEY = 'traco_sound_v1';
 const GUEST_PROFILE_KEY = 'traco_guest_profile_v1';
+const PT_MODE_KEY = 'traco_pt_mode_v1';
+const VISUAL_EDIT_KEY = 'traco_visual_edit_v1';
+const INITIAL_LAYOUT_KEY = 'treks_initial_editor_layout_v1';
+const ACTIVE_USER_HINT_KEY = 'treks_active_user_hint_v1';
 
 export interface DraftState {
   activeSnippetId: string | null;
@@ -23,6 +28,8 @@ export interface DraftState {
   html: string;
   css: string;
   js: string;
+  isLocked?: boolean;
+  lockPasswordHash?: string;
 }
 
 export interface GuestProfile {
@@ -81,6 +88,12 @@ export function loadDraft(userId?: string | null): DraftState | null {
       }
       const webTabs = allTabs.filter((t) => validSet.has(t));
 
+      const isLocked = typeof parsed.isLocked === 'boolean' ? parsed.isLocked : false;
+      const lockPasswordHash =
+        isLocked && typeof parsed.lockPasswordHash === 'string'
+          ? parsed.lockPasswordHash.slice(0, 200)
+          : '';
+
       return {
         activeSnippetId: typeof parsed.activeSnippetId === 'string' ? parsed.activeSnippetId : null,
         title: typeof parsed.title === 'string' ? parsed.title : 'Sem título',
@@ -88,6 +101,8 @@ export function loadDraft(userId?: string | null): DraftState | null {
         html: parsed.html,
         css: parsed.css,
         js: parsed.js,
+        isLocked,
+        lockPasswordHash,
       };
     }
     return null;
@@ -214,6 +229,82 @@ export function saveGuestProfile(profile: GuestProfile): void {
   }
 }
 
+export function loadCodingInPortuguese(): boolean {
+  try {
+    return localStorage.getItem(PT_MODE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveCodingInPortuguese(enabled: boolean): void {
+  try {
+    localStorage.setItem(PT_MODE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadVisualEditEnabled(): boolean {
+  try {
+    return localStorage.getItem(VISUAL_EDIT_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveVisualEditEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(VISUAL_EDIT_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadActiveUserHint(): string | null {
+  try {
+    const uid = localStorage.getItem(ACTIVE_USER_HINT_KEY);
+    return uid && uid.trim().length > 0 ? uid : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveUserHint(userId: string | null): void {
+  try {
+    if (userId) {
+      localStorage.setItem(ACTIVE_USER_HINT_KEY, userId);
+    } else {
+      localStorage.removeItem(ACTIVE_USER_HINT_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadInitialEditorLayout(userId?: string | null): InitialEditorLayout {
+  try {
+    const key = userId ? `${INITIAL_LAYOUT_KEY}_${userId}` : INITIAL_LAYOUT_KEY;
+    const saved = localStorage.getItem(key);
+    if (saved === 'split' || saved === 'code-only') return saved;
+  } catch {
+    // Ignore
+  }
+  return 'code-only';
+}
+
+export function saveInitialEditorLayout(
+  layout: InitialEditorLayout,
+  userId?: string | null
+): void {
+  try {
+    const key = userId ? `${INITIAL_LAYOUT_KEY}_${userId}` : INITIAL_LAYOUT_KEY;
+    localStorage.setItem(key, layout);
+  } catch {
+    // Ignore
+  }
+}
+
 export async function compressImageToDataUrl(
   file: File,
   maxLength = 38000
@@ -274,8 +365,7 @@ export function formatRelativeTime(timestamp: number): string {
   }).format(new Date(timestamp));
 }
 
-export function triggerFileDownload(filename: string, content: string, mimeType: string): void {
-  const blob = new Blob([content], {type: mimeType});
+export function triggerBlobDownload(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -283,5 +373,10 @@ export function triggerFileDownload(filename: string, content: string, mimeType:
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function triggerFileDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], {type: mimeType});
+  triggerBlobDownload(filename, blob);
 }

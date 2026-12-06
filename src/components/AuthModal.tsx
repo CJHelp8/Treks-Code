@@ -16,7 +16,7 @@ export function AuthModal({
   onClose,
   onSignIn,
 }: AuthModalProps) {
-  const {shouldRender, state} = useAnimatedPresence(isOpen, 150);
+  const {shouldRender, state} = useAnimatedPresence(isOpen, 235);
 
   if (!shouldRender) return null;
 
@@ -32,14 +32,14 @@ export function AuthModal({
       aria-label="Entrar na sua conta"
     >
       <div
-        className={`fixed inset-0 bg-neutral-950/30 dark:bg-black/60 backdrop-blur-[1px] ${
+        className={`fixed inset-0 bg-neutral-950/35 dark:bg-black/65 ${
           isClosing ? 'anim-backdrop-out' : 'anim-backdrop-in'
         }`}
         onClick={onClose}
       />
 
       <div
-        className={`relative z-10 w-full max-w-sm bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-xl p-6 shadow-lg ${
+        className={`relative z-10 w-full max-w-sm bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-xl p-5 sm:p-6 shadow-lg ${
           isClosing ? 'anim-modal-out' : 'anim-modal-in'
         }`}
       >
@@ -50,8 +50,9 @@ export function AuthModal({
           <button
             type="button"
             onClick={onClose}
+            data-tooltip="Fechar janela"
             aria-label="Fechar"
-            className="p-1.5 -mr-1.5 -mt-1.5 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-90 cursor-pointer"
+            className="h-8 w-8 inline-flex items-center justify-center -mr-1.5 -mt-1.5 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-90 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -67,11 +68,12 @@ export function AuthModal({
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-[0.97] cursor-pointer"
+            data-tooltip="Cancelar login"
+            className="inline-flex items-center justify-center h-9 sm:h-auto px-3.5 sm:py-2 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-[0.97] cursor-pointer"
           >
             Cancelar
           </button>
@@ -80,9 +82,10 @@ export function AuthModal({
             type="button"
             onClick={onSignIn}
             disabled={isSigningIn}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 disabled:opacity-50 transition-all duration-150 active:scale-[0.97] cursor-pointer"
+            data-tooltip="Entrar com sua conta Google"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-auto px-3 sm:px-4 sm:py-2 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 dark:bg-sky-500 dark:text-neutral-950 dark:hover:bg-sky-400 disabled:opacity-50 transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer"
           >
-            <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+            <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{isSigningIn ? 'Entrando...' : 'Entrar com Google'}</span>
           </button>
         </div>

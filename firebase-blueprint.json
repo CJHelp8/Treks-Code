@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user account profile for storing owner identity.",
+      "description": "Private user account profile for storing owner identity and PII email.",
       "type": "object",
       "properties": {
         "uid": {
@@ -30,6 +30,11 @@
           "maxLength": 40000,
           "description": "Profile avatar URL or compressed data URI."
         },
+        "initialEditorLayout": {
+          "type": "string",
+          "enum": ["code-only", "split"],
+          "description": "Preferred editor layout when opening the application."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -45,33 +50,29 @@
     },
     "CodeSnippet": {
       "title": "CodeSnippet",
-      "description": "Saved HTML, CSS, JavaScript, or Python project owned by a specific user.",
+      "description": "Saved HTML, CSS, and JavaScript project owned by a specific user.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Unique snippet identifier."
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "ownerId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID of the user who owns this snippet."
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "title": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 120,
-          "description": "Project title."
+          "maxLength": 120
         },
         "mode": {
           "type": "string",
-          "enum": ["web", "python"],
-          "description": "Project language mode (web or python)."
+          "enum": ["web", "python"]
         },
         "webTabs": {
           "type": "array",
@@ -80,42 +81,45 @@
           "items": {
             "type": "string",
             "enum": ["html", "css", "js"]
-          },
-          "description": "Active web language tabs included in this project."
+          }
         },
         "html": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 200000,
-          "description": "HTML source code."
+          "maxLength": 200000
         },
         "css": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 200000,
-          "description": "CSS source code."
+          "maxLength": 200000
         },
         "js": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 200000,
-          "description": "JavaScript source code."
+          "maxLength": 200000
         },
         "python": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 200000,
-          "description": "Python source code."
+          "maxLength": 200000
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "Whether the project is locked against accidental edits or deletion."
+        },
+        "lockPasswordHash": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Optional salted PBKDF2 hash required to open the padlock."
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server last update timestamp."
+          "format": "date-time"
         }
       },
       "required": ["id", "ownerId", "title", "html", "css", "js", "createdAt", "updatedAt"]
@@ -123,15 +127,11 @@
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
+      "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile documents isolated per authenticated owner."
     },
     "/users/{userId}/snippets/{snippetId}": {
-      "schema": {
-        "$ref": "#/entities/CodeSnippet"
-      },
+      "schema": { "$ref": "#/entities/CodeSnippet" },
       "description": "Private saved HTML, CSS, and JS snippets belonging to a single user."
     }
   }

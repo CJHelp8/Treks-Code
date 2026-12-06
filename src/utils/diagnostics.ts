@@ -1,4 +1,9 @@
 import {LanguageTab, WebTab} from '../types/snippet';
+import {
+  translatePortugueseCss,
+  translatePortugueseHtml,
+  translatePortugueseJs,
+} from './portugueseCode';
 
 export interface CodeDiagnostic {
   id: string;
@@ -187,10 +192,12 @@ function maskPreservingNewlines(text: string): string {
   return text.replace(/[^\n]/g, ' ');
 }
 
-export function extractHtmlIds(html: string): Set<string> {
+export function extractHtmlIds(html: string, portugueseMode = false): Set<string> {
   const ids = new Set<string>();
   const cleaned = html.replace(/<!--[\s\S]*?-->/g, '');
-  const idRegex = /\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+  const idRegex = portugueseMode
+    ? /\b(?:id|identificador)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi
+    : /\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
   let match: RegExpExecArray | null;
   while ((match = idRegex.exec(cleaned)) !== null) {
     const value = (match[1] ?? match[2] ?? match[3] ?? '').trim();
@@ -199,12 +206,31 @@ export function extractHtmlIds(html: string): Set<string> {
   return ids;
 }
 
-export function validateHtml(html: string): CodeDiagnostic[] {
+export function extractHtmlClasses(html: string, portugueseMode = false): Set<string> {
+  const classes = new Set<string>();
+  const cleaned = html.replace(/<!--[\s\S]*?-->/g, '');
+  const classRegex = portugueseMode
+    ? /\b(?:class|classe)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi
+    : /\bclass\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+  let match: RegExpExecArray | null;
+  while ((match = classRegex.exec(cleaned)) !== null) {
+    const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (!raw) continue;
+    for (const cls of raw.split(/\s+/)) {
+      if (cls) classes.add(cls);
+    }
+  }
+  return classes;
+}
+
+export function validateHtml(html: string, portugueseMode = false): CodeDiagnostic[] {
   const diagnostics: CodeDiagnostic[] = [];
   if (!html.trim()) return diagnostics;
 
+  const source = portugueseMode ? translatePortugueseHtml(html) : html;
+
   // Mask comments, <script>...</script>, and <style>...</style> contents while preserving line numbers
-  let masked = html.replace(/<!--[\s\S]*?-->/g, maskPreservingNewlines);
+  let masked = source.replace(/<!--[\s\S]*?-->/g, maskPreservingNewlines);
   masked = masked.replace(
     /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi,
     (_, open: string, _tag: string, inner: string, close: string) =>
@@ -213,7 +239,8 @@ export function validateHtml(html: string): CodeDiagnostic[] {
 
   // Check unclosed '<' before EOF or nested '<'
   const stack: {tag: string; line: number}[] = [];
-  const tagRegex = /<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?(\/?)>/g;
+  const tagRegex =
+    /<\/?([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?(\/?)>/g;
 
   let match: RegExpExecArray | null;
   while ((match = tagRegex.exec(masked)) !== null) {
@@ -291,16 +318,18 @@ export function validateHtml(html: string): CodeDiagnostic[] {
   return diagnostics;
 }
 
-export function validateCss(css: string): CodeDiagnostic[] {
+export function validateCss(css: string, portugueseMode = false): CodeDiagnostic[] {
   const diagnostics: CodeDiagnostic[] = [];
   if (!css.trim()) return diagnostics;
 
+  const source = portugueseMode ? translatePortugueseCss(css) : css;
+
   // Check unclosed block comments
-  const openComments = (css.match(/\/\*/g) || []).length;
-  const closeComments = (css.match(/\*\//g) || []).length;
+  const openComments = (source.match(/\/\*/g) || []).length;
+  const closeComments = (source.match(/\*\//g) || []).length;
   if (openComments > closeComments) {
-    const idx = css.lastIndexOf('/*');
-    const line = lineNumberAt(css, idx);
+    const idx = source.lastIndexOf('/*');
+    const line = lineNumberAt(source, idx);
     diagnostics.push({
       id: `css-unclosed-comment-${line}`,
       tab: 'css',
@@ -311,11 +340,11 @@ export function validateCss(css: string): CodeDiagnostic[] {
   }
 
   // Strip comments and quoted strings while keeping newlines for accurate line numbers
-  let masked = css.replace(/\/\*[\s\S]*?\*\//g, maskPreservingNewlines);
+  let masked = source.replace(/\/\*[\s\S]*?\*\//g, maskPreservingNewlines);
   masked = masked.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, maskPreservingNewlines);
 
   // Validate @at-rules
-  const atRuleRegex = /@([a-zA-Z-]+)/g;
+  const atRuleRegex = /@([a-zA-Z\u00C0-\u024F-]+)/g;
   let atMatch: RegExpExecArray | null;
   while ((atMatch = atRuleRegex.exec(masked)) !== null) {
     const ruleName = atMatch[1].toLowerCase();
@@ -660,7 +689,7 @@ function extractParamIdentifiers(rawParams: string, declared: Set<string>): void
     if (!lhs) continue;
     const colonParts = lhs.split(':');
     const candidate = (colonParts[1] ?? colonParts[0]).replace(/^\.\.\./, '').trim();
-    if (/^[a-zA-Z_$][\w$]*$/.test(candidate)) {
+    if (/^[a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*$/.test(candidate)) {
       declared.add(candidate);
     }
   }
@@ -670,7 +699,8 @@ function collectDeclaredIdentifiers(maskedJs: string): Set<string> {
   const declared = new Set<string>();
 
   // var / let / const declarations (including simple destructuring)
-  const varDeclRegex = /\b(?:const|let|var)\s+([a-zA-Z_$][\w$]*|\{[^}]+\}|\[[^\]]+\])/g;
+  const varDeclRegex =
+    /\b(?:const|let|var)\s+([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*|\{[^}]+\}|\[[^\]]+\])/g;
   let match: RegExpExecArray | null;
   while ((match = varDeclRegex.exec(maskedJs)) !== null) {
     const target = match[1];
@@ -684,21 +714,25 @@ function collectDeclaredIdentifiers(maskedJs: string): Set<string> {
   // Multi-variable comma declarations like let a = 1, b = 2;
   const multiVarRegex = /\b(?:const|let|var)\s+([^;\n]+)/g;
   while ((match = multiVarRegex.exec(maskedJs)) !== null) {
-    const names = match[1].matchAll(/(?:^|,)\s*([a-zA-Z_$][\w$]*)\s*(?==|,|$)/g);
+    const names = match[1].matchAll(
+      /(?:^|,)\s*([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)\s*(?==|,|$)/g
+    );
     for (const n of names) {
       declared.add(n[1]);
     }
   }
 
   // function name(param1, param2) and class Name
-  const fnRegex = /\bfunction\s*\*?\s*([a-zA-Z_$][\w$]*)?\s*\(([^()]*)\)/g;
+  const fnRegex =
+    /\bfunction\s*\*?\s*([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)?\s*\(([^()]*)\)/g;
   while ((match = fnRegex.exec(maskedJs)) !== null) {
     if (match[1]) declared.add(match[1]);
     extractParamIdentifiers(match[2], declared);
   }
 
   // Class / object method definitions: methodName(params) { ... }
-  const methodDefRegex = /(?:^|[;{},]\s*)(?:(?:async|static|get|set)\s+)*\*?\s*([a-zA-Z_$][\w$]*)\s*\(([^()]*)\)\s*\{/gm;
+  const methodDefRegex =
+    /(?:^|[;{},]\s*)(?:(?:async|static|get|set)\s+)*\*?\s*([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)\s*\(([^()]*)\)\s*\{/gm;
   while ((match = methodDefRegex.exec(maskedJs)) !== null) {
     const methodName = match[1];
     if (!JS_KEYWORDS.has(methodName)) {
@@ -707,7 +741,7 @@ function collectDeclaredIdentifiers(maskedJs: string): Set<string> {
     }
   }
 
-  const classRegex = /\bclass\s+([a-zA-Z_$][\w$]*)/g;
+  const classRegex = /\bclass\s+([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)/g;
   while ((match = classRegex.exec(maskedJs)) !== null) {
     declared.add(match[1]);
   }
@@ -718,7 +752,7 @@ function collectDeclaredIdentifiers(maskedJs: string): Set<string> {
     extractParamIdentifiers(match[1], declared);
   }
 
-  const arrowSingleRegex = /\b([a-zA-Z_$][\w$]*)\s*=>/g;
+  const arrowSingleRegex = /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)\s*=>/g;
   while ((match = arrowSingleRegex.exec(maskedJs)) !== null) {
     if (!JS_KEYWORDS.has(match[1])) {
       declared.add(match[1]);
@@ -726,7 +760,7 @@ function collectDeclaredIdentifiers(maskedJs: string): Set<string> {
   }
 
   // catch (err)
-  const catchRegex = /\bcatch\s*\(\s*([a-zA-Z_$][\w$]*)\s*\)/g;
+  const catchRegex = /\bcatch\s*\(\s*([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)\s*\)/g;
   while ((match = catchRegex.exec(maskedJs)) !== null) {
     declared.add(match[1]);
   }
@@ -734,11 +768,18 @@ function collectDeclaredIdentifiers(maskedJs: string): Set<string> {
   return declared;
 }
 
-export function validateJs(js: string, html: string): CodeDiagnostic[] {
+export function validateJs(
+  js: string,
+  html: string,
+  portugueseMode = false
+): CodeDiagnostic[] {
   const diagnostics: CodeDiagnostic[] = [];
   if (!js.trim()) return diagnostics;
 
-  const {masked, unclosedError} = maskJsNonCode(js);
+  const sourceJs = portugueseMode ? translatePortugueseJs(js) : js;
+  const sourceHtml = portugueseMode ? translatePortugueseHtml(html) : html;
+
+  const {masked, unclosedError} = maskJsNonCode(sourceJs);
   if (unclosedError) {
     diagnostics.push(unclosedError);
   }
@@ -794,7 +835,7 @@ export function validateJs(js: string, html: string): CodeDiagnostic[] {
   if (diagnostics.length === 0) {
     try {
       // eslint-disable-next-line no-new-func
-      new Function(js);
+      new Function(sourceJs);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro de sintaxe em JavaScript.';
       diagnostics.push({
@@ -809,16 +850,16 @@ export function validateJs(js: string, html: string): CodeDiagnostic[] {
 
   // Check referenced DOM IDs that don't exist in HTML (unless JS also creates/assigns IDs dynamically)
   const createsDynamicIds =
-    /\.innerHTML\b|\.id\s*=|setAttribute\s*\(\s*['"]id['"]/i.test(js);
+    /\.innerHTML\b|\.id\s*=|setAttribute\s*\(\s*['"]id['"]/i.test(sourceJs);
   if (!createsDynamicIds) {
-    const htmlIds = extractHtmlIds(html);
+    const htmlIds = extractHtmlIds(sourceHtml, portugueseMode);
     const domIdRegex =
-      /document\.(?:getElementById\s*\(\s*['"]([a-zA-Z0-9_-]+)['"]\s*\)|querySelector\s*\(\s*['"]#([a-zA-Z0-9_-]+)['"]\s*\))/g;
+      /document\.(?:getElementById\s*\(\s*['"]([a-zA-Z\u00C0-\u024F0-9_-]+)['"]\s*\)|querySelector\s*\(\s*['"]#([a-zA-Z\u00C0-\u024F0-9_-]+)['"]\s*\))/g;
     let idMatch: RegExpExecArray | null;
-    while ((idMatch = domIdRegex.exec(js)) !== null) {
+    while ((idMatch = domIdRegex.exec(sourceJs)) !== null) {
       const targetId = idMatch[1] ?? idMatch[2];
       if (targetId && !htmlIds.has(targetId)) {
-        const line = lineNumberAt(js, idMatch.index);
+        const line = lineNumberAt(sourceJs, idMatch.index);
         diagnostics.push({
           id: `js-missing-dom-id-${line}-${targetId}`,
           tab: 'js',
@@ -832,7 +873,7 @@ export function validateJs(js: string, html: string): CodeDiagnostic[] {
 
   // Check undeclared identifiers (typos or non-existent variables/functions)
   const declared = collectDeclaredIdentifiers(masked);
-  const identRegex = /\b([a-zA-Z_$][\w$]*)\b/g;
+  const identRegex = /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)/g;
   const seenMissing = new Set<string>();
   let identMatch: RegExpExecArray | null;
 
@@ -840,6 +881,10 @@ export function validateJs(js: string, html: string): CodeDiagnostic[] {
     const name = identMatch[1];
     const start = identMatch.index;
     const end = start + name.length;
+
+    if (start > 0 && /[0-9]/.test(masked[start - 1])) {
+      continue;
+    }
 
     if (JS_KEYWORDS.has(name) || JS_GLOBALS.has(name) || declared.has(name)) {
       continue;
@@ -887,13 +932,14 @@ export function analyzeCode(
   html: string,
   css: string,
   js: string,
-  webTabs: WebTab[] = ['html', 'css', 'js']
+  webTabs: WebTab[] = ['html', 'css', 'js'],
+  portugueseMode = false
 ): CodeDiagnostic[] {
   const enabled = new Set<WebTab>(webTabs);
   const activeHtml = enabled.has('html') ? html : '';
   return [
-    ...(enabled.has('html') ? validateHtml(html) : []),
-    ...(enabled.has('css') ? validateCss(css) : []),
-    ...(enabled.has('js') ? validateJs(js, activeHtml) : []),
+    ...(enabled.has('html') ? validateHtml(html, portugueseMode) : []),
+    ...(enabled.has('css') ? validateCss(css, portugueseMode) : []),
+    ...(enabled.has('js') ? validateJs(js, activeHtml, portugueseMode) : []),
   ];
 }
