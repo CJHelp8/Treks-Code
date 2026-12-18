@@ -213,21 +213,37 @@ export function applyEnterAutoIndent(
     return {value: updated, selectionStart: nextPos, selectionEnd: nextPos};
   }
 
-  // 2) Cursor between opening & closing HTML tag: <div>|</div>
-  if (tab === 'html') {
-    const openMatch = trimmedBefore.match(
-      /<([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s[^>]*)?>$/
-    );
+  // 2) Cursor between opening & closing HTML or JSX tag: <div>|</div> or <motion.div>|</motion.div>
+  if (tab === 'html' || tab === 'react') {
+    const openMatch =
+      tab === 'react'
+        ? trimmedBefore.match(/<([a-zA-Z_$][a-zA-Z0-9_.:-]*)(?:\s[^>]*)?>$/) ||
+          (trimmedBefore.endsWith('<>') ? (['<>', ''] as RegExpMatchArray) : null)
+        : trimmedBefore.match(
+            /<([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)(?:\s[^>]*)?>$/
+          );
     if (
       openMatch &&
       !trimmedBefore.endsWith('/>') &&
-      !isVoidHtmlTag(openMatch[1])
+      (tab === 'react' || !isVoidHtmlTag(openMatch[1]))
     ) {
       const tagName = openMatch[1];
-      const closeMatch = trimmedAfter.match(
-        /^<\/([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)\s*>/
-      );
-      if (closeMatch && closeMatch[1].toLowerCase() === tagName.toLowerCase()) {
+      const closeMatch =
+        tab === 'react' && tagName === ''
+          ? trimmedAfter.match(/^<\s*\/\s*>/)
+          : trimmedAfter.match(
+              /^<\/([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_.:-]*)\s*>/
+            );
+      const isMatchingClose =
+        tab === 'react' && tagName === ''
+          ? Boolean(closeMatch)
+          : Boolean(
+              closeMatch &&
+                (tab === 'react'
+                  ? closeMatch[1] === tagName
+                  : closeMatch[1].toLowerCase() === tagName.toLowerCase())
+            );
+      if (isMatchingClose) {
         const innerIndent = baseIndent + indentUnit;
         const afterTrimOffset = afterOnLine.length - trimmedAfter.length;
         const insert = `\n${innerIndent}\n${baseIndent}`;
@@ -244,17 +260,24 @@ export function applyEnterAutoIndent(
   // 3) Compute automatic next-line indentation
   let nextIndent = baseIndent;
 
-  if (tab === 'js' || tab === 'css') {
+  if (tab === 'js' || tab === 'ts' || tab === 'react' || tab === 'css') {
     const beforeComment =
-      tab === 'js'
-        ? beforeCursor.replace(/\/\/.*$/, '').trimEnd()
-        : beforeCursor.replace(/\/\*[\s\S]*?\*\//g, '').trimEnd();
+      tab === 'css'
+        ? beforeCursor.replace(/\/\*[\s\S]*?\*\//g, '').trimEnd()
+        : beforeCursor.replace(/\/\/.*$/, '').trimEnd();
     if (
       beforeComment.endsWith('{') ||
       beforeComment.endsWith('[') ||
       beforeComment.endsWith('(')
     ) {
       nextIndent = baseIndent + indentUnit;
+    } else if (tab === 'react') {
+      const jsxOpen =
+        beforeComment.match(/<([a-zA-Z_$][a-zA-Z0-9_.:-]*)(?:\s[^>]*)?>$/) ||
+        (beforeComment.endsWith('<>') ? (['<>', ''] as RegExpMatchArray) : null);
+      if (jsxOpen && !beforeComment.endsWith('/>')) {
+        nextIndent = baseIndent + indentUnit;
+      }
     }
   } else if (tab === 'html') {
     const openMatch = trimmedBefore.match(
@@ -308,16 +331,19 @@ export function applyElectricIndent(
     return {value: updated, selectionStart: nextPos, selectionEnd: nextPos};
   }
 
-  // 2) Closing HTML tag `</tag>` when typing `>`
-  if (tab === 'html' && key === '>') {
+  // 2) Closing HTML or JSX tag `</tag>` when typing `>`
+  if ((tab === 'html' || tab === 'react') && key === '>') {
     const closeMatch = beforeCursor.match(
-      /^([ ]+)<\/([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F0-9-]*)$/
+      /^([ ]+)<\/([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_.:-]*)$/
     );
     if (!closeMatch) return null;
 
     const currentIndent = closeMatch[1];
     const tagName = closeMatch[2];
-    const openerIndent = findMatchingHtmlOpenerIndent(value.slice(0, lineStart), tagName);
+    const openerIndent =
+      tab === 'html'
+        ? findMatchingHtmlOpenerIndent(value.slice(0, lineStart), tagName)
+        : null;
     const targetIndent =
       openerIndent !== null
         ? openerIndent

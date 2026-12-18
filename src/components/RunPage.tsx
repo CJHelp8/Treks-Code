@@ -20,7 +20,12 @@ import {
   VisualInsertPresetId,
   VisualStylePatch,
 } from '../utils/visualEdit';
+import {
+  RippleButton,
+  RippleButtonRipples,
+} from '@animate-ui/react/primitives/buttons/ripple';
 import {ExportMenuButton} from './ExportMenuButton';
+import {MagneticButton, MagneticCluster} from './MagneticButtons';
 import {VisualCreateSheet} from './VisualCreateSheet';
 import {VisualInspectorPanel} from './VisualInspectorPanel';
 
@@ -35,8 +40,14 @@ interface RunPageProps {
   canVisualEdit?: boolean;
   visualEditActive?: boolean;
   isCodeLocked?: boolean;
+  canExport?: boolean;
+  canViewConsole?: boolean;
   selectedVisualElement?: VisualElementSnapshot | null;
   canUndoVisual?: boolean;
+  runShortcutLabel?: string;
+  exportShortcutLabel?: string;
+  consoleShortcutLabel?: string;
+  visualEditShortcutLabel?: string;
   onBackToEditor: () => void;
   onRerun: () => void;
   onExportHtml: () => void;
@@ -59,6 +70,8 @@ interface RunPageProps {
   onMoveVisualElement?: (path: string, direction: 'up' | 'down') => void;
   onDeleteVisualElement?: (path: string) => void;
   onConvertVisualLinkType?: (path: string, toTag: 'a' | 'button') => void;
+  dismissedRuntimeErrorId?: string | null;
+  onDismissRuntimeError?: () => void;
 }
 
 const VIEWPORT_OPTIONS: {
@@ -67,9 +80,9 @@ const VIEWPORT_OPTIONS: {
   tooltip: string;
   Icon: typeof Monitor;
 }[] = [
-  {id: 'full', label: 'Livre', tooltip: 'Visualização livre', Icon: Monitor},
-  {id: 'tablet', label: 'Tablet', tooltip: 'Simular tamanho tablet', Icon: Tablet},
-  {id: 'mobile', label: 'Celular', tooltip: 'Simular tamanho celular', Icon: Smartphone},
+  {id: 'full', label: 'Livre', tooltip: 'Tela livre', Icon: Monitor},
+  {id: 'tablet', label: 'Tablet', tooltip: 'Tablet', Icon: Tablet},
+  {id: 'mobile', label: 'Celular', tooltip: 'Celular', Icon: Smartphone},
 ];
 
 const VIEWPORT_WIDTHS: Record<ViewportMode, string> = {
@@ -89,8 +102,14 @@ export function RunPage({
   canVisualEdit = false,
   visualEditActive = false,
   isCodeLocked = false,
+  canExport = true,
+  canViewConsole = true,
   selectedVisualElement = null,
   canUndoVisual = false,
+  runShortcutLabel,
+  exportShortcutLabel,
+  consoleShortcutLabel,
+  visualEditShortcutLabel,
   onBackToEditor,
   onRerun,
   onExportHtml,
@@ -109,12 +128,25 @@ export function RunPage({
   onMoveVisualElement,
   onDeleteVisualElement,
   onConvertVisualLinkType,
+  dismissedRuntimeErrorId,
+  onDismissRuntimeError,
 }: RunPageProps) {
   const runtimeErrors = consoleEntries.filter((entry) => entry.level === 'error');
   const errorCount = runtimeErrors.length;
   const lastRuntimeError = runtimeErrors[runtimeErrors.length - 1];
+  const [localDismissedErrorId, setLocalDismissedErrorId] = useState<string | null>(null);
+  const effectiveDismissedErrorId = dismissedRuntimeErrorId ?? localDismissedErrorId;
+  const showRuntimeErrorBanner =
+    Boolean(lastRuntimeError) &&
+    !showConsole &&
+    lastRuntimeError?.id !== effectiveDismissedErrorId;
   const viewportIndicator = useSlidingIndicator<ViewportMode>(viewport);
-  const consolePresence = useAnimatedPresence(showConsole, 235);
+  const [viewportAnim, setViewportAnim] = useState<{
+    kind: 'next' | 'prev';
+    parity: 0 | 1;
+  } | null>(null);
+  const prevViewportRef = useRef<ViewportMode>(viewport);
+  const consolePresence = useAnimatedPresence(showConsole && canViewConsole, 235);
   const [createSheetState, setCreateSheetState] = useState<{
     open: boolean;
     mode: 'inside' | 'after';
@@ -122,6 +154,17 @@ export function RunPage({
   const splitAreaRef = useRef<HTMLElement>(null);
   const [inspectorWidth, setInspectorWidth] = useState(330);
   const [isDraggingInspector, setIsDraggingInspector] = useState(false);
+
+  useEffect(() => {
+    const prev = prevViewportRef.current;
+    if (prev !== viewport) {
+      const order: ViewportMode[] = ['full', 'tablet', 'mobile'];
+      const kind =
+        order.indexOf(viewport) >= order.indexOf(prev) ? 'next' : 'prev';
+      setViewportAnim((curr) => ({kind, parity: curr?.parity === 1 ? 0 : 1}));
+      prevViewportRef.current = viewport;
+    }
+  }, [viewport]);
 
   useEffect(() => {
     if (!visualEditActive || showConsole) {
@@ -135,6 +178,7 @@ export function RunPage({
     const prevSelect = document.body.style.userSelect;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
+    document.documentElement.setAttribute('data-treks-cursor-lock', 'col-resize');
 
     const handlePointerMove = (event: PointerEvent) => {
       const el = splitAreaRef.current;
@@ -156,6 +200,7 @@ export function RunPage({
     return () => {
       document.body.style.cursor = prevCursor;
       document.body.style.userSelect = prevSelect;
+      document.documentElement.removeAttribute('data-treks-cursor-lock');
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
@@ -189,72 +234,88 @@ export function RunPage({
 
   return (
     <div className="anim-page-in h-dvh w-screen flex flex-col overflow-hidden bg-neutral-100 dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 transition-colors duration-200">
-      <header className="h-14 shrink-0 px-5 lg:px-6 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center justify-between gap-4 overflow-hidden">
-        <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
-          <button
+      <header className="h-14 shrink-0 px-4 sm:px-5 lg:px-6 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center justify-between gap-3 sm:gap-4 overflow-visible">
+        <div className="flex items-center gap-3 min-w-0 flex-1 overflow-visible">
+          <RippleButton
             type="button"
+            hoverScale={1.04}
+            tapScale={0.96}
             onClick={onBackToEditor}
-            data-tooltip="Voltar ao editor (Esc)"
-            aria-label="Voltar ao editor"
-            className="inline-flex items-center justify-center gap-2 h-9 px-3 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-900 dark:hover:text-neutral-100 transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+            data-tooltip="Sair da tela cheia (Esc)"
+            aria-label="Sair da tela cheia e voltar ao editor"
+            className="relative overflow-hidden inline-flex items-center justify-center gap-2 h-9 px-3.5 text-xs font-semibold rounded-xl bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 ring-2 ring-neutral-900/12 dark:ring-white/20 shadow-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-sky-400"
           >
-            <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Voltar ao editor</span>
-          </button>
+            <RippleButtonRipples color="rgba(148, 163, 184, 0.34)" />
+            <ArrowLeft className="relative z-10 w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="relative z-10 sm:hidden">Sair</span>
+            <span className="relative z-10 hidden sm:inline">Sair da tela cheia</span>
+            <kbd className="relative z-10 hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-white/15 dark:bg-black/12 text-[10px] font-mono font-semibold tracking-tight">
+              Esc
+            </kbd>
+          </RippleButton>
 
           <h1 className="hidden md:block text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">
             {title || 'Sem título'}
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <MagneticCluster
+          distance={92}
+          maxScale={1.06}
+          lift={2}
+          className="flex items-center gap-2 shrink-0 overflow-visible"
+        >
           <div
             ref={viewportIndicator.containerRef}
-            className="relative flex items-center p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800"
+            className="treks-shuttle-track relative flex items-center p-0.5 rounded-xl border border-black/[0.06] dark:border-white/[0.08]"
           >
             {viewportIndicator.hasIndicator && (
               <span
                 aria-hidden="true"
                 style={viewportIndicator.indicatorStyle}
-                className="pointer-events-none absolute top-0 left-0 rounded-md bg-white dark:bg-neutral-800 shadow-xs"
+                className="treks-shuttle-thumb pointer-events-none absolute top-0 left-0 rounded-lg"
               />
             )}
             {VIEWPORT_OPTIONS.map((option) => {
               const Icon = option.Icon;
+              const isSelected = viewport === option.id;
               return (
-                <button
+                <MagneticButton
                   key={option.id}
                   ref={viewportIndicator.registerItem(option.id)}
-                  type="button"
+                  showGlassSheen={false}
+                  magneticScale={1.05}
+                  magneticLift={1.5}
+                  data-shuttle-active={isSelected ? 'true' : undefined}
                   onClick={() => onChangeViewport(option.id)}
                   data-tooltip={option.tooltip}
                   aria-label={option.label}
-                  className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors duration-200 active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer ${
-                    viewport === option.id
+                  className={`treks-no-neon treks-shuttle-item relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
                       ? viewportIndicator.hasIndicator
-                        ? 'text-neutral-900 dark:text-neutral-100'
-                        : 'bg-white dark:bg-neutral-800 shadow-xs text-neutral-900 dark:text-neutral-100'
+                        ? 'text-neutral-950 dark:text-white'
+                        : 'treks-shuttle-thumb text-neutral-950 dark:text-white'
                       : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden lg:inline">{option.label}</span>
-                </button>
+                </MagneticButton>
               );
             })}
           </div>
 
           {canVisualEdit && onToggleVisualEdit && (
-            <button
-              type="button"
+            <MagneticButton
               onClick={onToggleVisualEdit}
+              activeIndicator={visualEditActive}
               aria-pressed={visualEditActive}
               data-tooltip={
-                visualEditActive
-                  ? 'Concluir edição visual'
-                  : 'Editar palavras, cores e estilos sem código'
+                `${visualEditActive ? 'Concluir edição' : 'Editar visualização'}${
+                  visualEditShortcutLabel ? ` (${visualEditShortcutLabel})` : ''
+                }`
               }
-              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 visualEditActive
                   ? 'bg-blue-600 text-white dark:bg-sky-500 dark:text-neutral-950 font-semibold'
                   : 'border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900'
@@ -271,48 +332,59 @@ export function RunPage({
                   <span>Editar</span>
                 </>
               )}
-            </button>
+            </MagneticButton>
           )}
 
-          <button
-            type="button"
-            onClick={onToggleConsole}
-            data-tooltip={showConsole ? 'Ocultar console' : 'Abrir console'}
-            aria-label={showConsole ? 'Ocultar console' : 'Abrir console'}
-            className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
-              showConsole
-                ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
-                : 'border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900'
-            }`}
-          >
-            <Terminal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden lg:inline">Console</span>
-            {consoleEntries.length > 0 && (
-              <span
-                className={`font-mono text-[11px] tabular-nums ${
-                  errorCount > 0 && !showConsole
-                    ? 'text-red-600 dark:text-red-400 font-semibold'
-                    : ''
-                }`}
-              >
-                {consoleEntries.length}
-              </span>
-            )}
-          </button>
+          {canViewConsole && (
+            <MagneticButton
+              onClick={onToggleConsole}
+              activeIndicator={showConsole}
+              data-tooltip={consoleShortcutLabel ? `Console (${consoleShortcutLabel})` : 'Console'}
+              aria-label={showConsole ? 'Ocultar console' : 'Abrir console'}
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                showConsole
+                  ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900'
+              }`}
+            >
+              <Terminal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Console</span>
+              {consoleEntries.length > 0 && (
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    errorCount > 0 && !showConsole
+                      ? 'text-red-600 dark:text-red-400 font-semibold'
+                      : ''
+                  }`}
+                >
+                  {consoleEntries.length}
+                </span>
+              )}
+            </MagneticButton>
+          )}
 
-          <ExportMenuButton onExportHtml={onExportHtml} onExportZip={onExportZip} />
+          {canExport && (
+            <ExportMenuButton
+              exportShortcutLabel={exportShortcutLabel}
+              onExportHtml={onExportHtml}
+              onExportZip={onExportZip}
+            />
+          )}
 
-          <button
+          <RippleButton
             type="button"
+            hoverScale={1.04}
+            tapScale={0.96}
             onClick={onRerun}
-            data-tooltip="Reexecutar código"
+            data-tooltip={runShortcutLabel ? `Reexecutar (${runShortcutLabel})` : 'Reexecutar'}
             aria-label="Reexecutar código"
-            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 dark:bg-sky-500 dark:text-neutral-950 dark:hover:bg-sky-400 transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer"
+            className="relative overflow-hidden inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 dark:bg-sky-500 dark:text-neutral-950 dark:hover:bg-sky-400 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Reexecutar</span>
-          </button>
-        </div>
+            <RippleButtonRipples color="rgba(255, 255, 255, 0.34)" />
+            <RotateCcw className="relative z-10 w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="relative z-10">Reexecutar</span>
+          </RippleButton>
+        </MagneticCluster>
       </header>
 
       <main
@@ -323,9 +395,12 @@ export function RunPage({
       >
         <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
           {isDraggingInspector && (
-            <div className="absolute inset-0 z-30 cursor-col-resize" />
+            <div
+              data-treks-cursor="col-resize"
+              className="absolute inset-0 z-30 cursor-col-resize"
+            />
           )}
-          {lastRuntimeError && !showConsole && (
+          {canViewConsole && showRuntimeErrorBanner && lastRuntimeError && (
             <div
               role="alert"
               className="anim-slide-down px-6 py-2 border-b border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs flex items-center justify-between gap-3 shrink-0"
@@ -334,21 +409,49 @@ export function RunPage({
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate font-mono">{lastRuntimeError.message}</span>
               </div>
-              <button
-                type="button"
-                onClick={onToggleConsole}
-                data-tooltip="Abrir saída do console"
-                className="font-semibold underline whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Ver console
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onToggleConsole}
+                  data-tooltip={consoleShortcutLabel ? `Console (${consoleShortcutLabel})` : 'Console'}
+                  className="font-semibold underline whitespace-nowrap cursor-pointer"
+                >
+                  Ver console
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalDismissedErrorId(lastRuntimeError.id);
+                    onDismissRuntimeError?.();
+                  }}
+                  data-tooltip="Fechar barra de erro"
+                  aria-label="Fechar barra de erro"
+                  className="p-1 -mr-1 rounded-md text-red-600/80 dark:text-red-300/80 hover:text-red-900 dark:hover:text-red-100 hover:bg-red-200/60 dark:hover:bg-red-900/50 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
 
-          <div className="flex-1 min-h-0 flex items-center justify-center overflow-auto">
+          <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-auto">
+            {viewportAnim && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20 treks-liquid-wave ${
+                  viewportAnim.kind === 'next'
+                    ? viewportAnim.parity === 0
+                      ? 'anim-water-sweep-next-a'
+                      : 'anim-water-sweep-next-b'
+                    : viewportAnim.parity === 0
+                    ? 'anim-water-sweep-prev-a'
+                    : 'anim-water-sweep-prev-b'
+                }`}
+              />
+            )}
             <div
               style={{width: VIEWPORT_WIDTHS[viewport]}}
-              className={`h-full max-w-full bg-white transition-[width,height,border-radius,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`h-full max-w-full bg-white transition-[width,height,border-radius,margin] duration-[460ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 viewport !== 'full'
                   ? 'my-6 h-[calc(100%-3rem)] border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden shadow-sm'
                   : ''
@@ -357,6 +460,7 @@ export function RunPage({
               <iframe
                 ref={iframeRef}
                 key={runCounter}
+                data-treks-preview-iframe="true"
                 title={`Execução de ${title || 'projeto'}`}
                 sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"
                 srcDoc={srcDoc}
@@ -372,9 +476,9 @@ export function RunPage({
                 consolePresence.state === 'closing'
                   ? 'anim-console-out pointer-events-none'
                   : 'anim-slide-up'
-              } h-52 shrink-0 border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex flex-col`}
+              } treks-glass-surface h-52 shrink-0 border-t flex flex-col`}
             >
-              <div className="h-9 shrink-0 px-6 border-b border-neutral-100 dark:border-neutral-900 flex items-center justify-between">
+              <div className="treks-glass-subtle h-9 shrink-0 px-6 border-b flex items-center justify-between">
                 <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">
                   Saída do console
                 </span>
@@ -383,7 +487,7 @@ export function RunPage({
                     type="button"
                     onClick={onClearConsole}
                     disabled={consoleEntries.length === 0}
-                    data-tooltip="Limpar saída do console"
+                    data-tooltip="Limpar console"
                     className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.96] cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" aria-hidden="true" />
@@ -392,7 +496,7 @@ export function RunPage({
                   <button
                     type="button"
                     onClick={onToggleConsole}
-                    data-tooltip="Fechar console"
+                    data-tooltip="Fechar"
                     aria-label="Fechar console"
                     className="p-1 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-90 cursor-pointer"
                   >
@@ -440,7 +544,8 @@ export function RunPage({
             role="separator"
             aria-orientation="vertical"
             aria-label="Redimensionar visualização e painel lateral"
-            data-tooltip="Arraste para ajustar o tamanho (2× cliques para restaurar)"
+            data-treks-cursor="col-resize"
+            data-tooltip="Redimensionar"
             onPointerDown={() => setIsDraggingInspector(true)}
             onDoubleClick={() => setInspectorWidth(330)}
             className={`group relative w-1 shrink-0 cursor-col-resize touch-none flex items-center justify-center transition-colors select-none before:content-[''] before:absolute before:inset-y-0 before:-inset-x-1 ${

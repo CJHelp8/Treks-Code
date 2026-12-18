@@ -123,11 +123,11 @@ export function AutocompletePopup({
       onMouseDown={(e) => e.preventDefault()}
       className={`anim-dropdown-in ${
         position.flipAbove ? 'origin-bottom-left' : 'origin-top-left'
-      } fixed z-50 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-xl overflow-hidden select-none`}
+      } treks-glass-popover fixed z-50 rounded-2xl border overflow-hidden select-none`}
     >
       <div
         ref={listRef}
-        className="max-h-56 overflow-y-auto py-1 divide-y divide-neutral-100/70 dark:divide-neutral-900/80"
+        className="max-h-56 overflow-y-auto py-1 divide-y divide-black/[0.05] dark:divide-white/[0.06]"
       >
         {items.map((item, idx) => {
           const isSelected = idx === activeIndex;
@@ -165,7 +165,7 @@ export function AutocompletePopup({
         })}
       </div>
 
-      <div className="px-2.5 py-1 border-t border-neutral-100 dark:border-neutral-900 bg-neutral-50/80 dark:bg-neutral-900/50 flex items-center justify-between text-[10px] text-neutral-400 dark:text-neutral-500">
+      <div className="treks-glass-subtle px-2.5 py-1 border-t flex items-center justify-between text-[10px] text-neutral-500 dark:text-neutral-400">
         <span>↑↓ navegar · Tab ou Enter inserir</span>
         <span>Esc fechar</span>
       </div>

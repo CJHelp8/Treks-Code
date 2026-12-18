@@ -82,6 +82,73 @@ const JS_GLOBALS = new Set([
   'window',
 ]);
 
+const TS_KEYWORDS = new Set([
+  'abstract',
+  'as',
+  'asserts',
+  'declare',
+  'enum',
+  'implements',
+  'infer',
+  'interface',
+  'is',
+  'keyof',
+  'namespace',
+  'override',
+  'private',
+  'protected',
+  'public',
+  'readonly',
+  'satisfies',
+  'type',
+]);
+
+const TS_TYPE_NAMES = new Set([
+  'any',
+  'bigint',
+  'boolean',
+  'never',
+  'number',
+  'object',
+  'string',
+  'symbol',
+  'unknown',
+  'Record',
+  'Partial',
+  'Required',
+  'Readonly',
+  'Pick',
+  'Omit',
+  'Exclude',
+  'Extract',
+  'NonNullable',
+  'ReturnType',
+  'Parameters',
+  'ReactNode',
+  'ReactElement',
+  'CSSProperties',
+  'ChangeEvent',
+  'FormEvent',
+  'MouseEvent',
+  'KeyboardEvent',
+  'FC',
+  'JSX',
+  'Variants',
+  'Transition',
+]);
+
+const REACT_GLOBALS = new Set([
+  'React',
+  'ReactDOM',
+  'Fragment',
+  'Suspense',
+  'StrictMode',
+  'createRoot',
+  'motion',
+  'AnimatePresence',
+  'MotionConfig',
+]);
+
 
 const CSS_VALUE_KEYWORDS = new Set([
   'absolute',
@@ -171,11 +238,18 @@ function skipQuoted(code: string, start: number, quote: string): number {
   return code.length;
 }
 
+interface JsTokenizeOptions {
+  typescript?: boolean;
+  jsx?: boolean;
+}
+
 function tokenizeJs(
   code: string,
   baseOffset = 0,
-  portugueseMode = false
+  portugueseMode = false,
+  options: JsTokenizeOptions = {}
 ): SyntaxToken[] {
+  const {typescript = false, jsx = false} = options;
   const tokens: SyntaxToken[] = [];
   let i = 0;
   let prevSignificant = '';
@@ -183,6 +257,23 @@ function tokenizeJs(
 
   const emit = (s: number, e: number, type: SyntaxTokenType) => {
     pushToken(tokens, baseOffset + s, baseOffset + e, type);
+  };
+
+  const canStartJsx = () => {
+    if (!jsx) return false;
+    return (
+      prevSignificant === '' ||
+      '=(?:,[!&|{};>'.includes(prevSignificant) ||
+      prevSignificant === 'return' ||
+      prevSignificant === 'default' ||
+      prevSignificant === 'case' ||
+      prevSignificant === 'yield' ||
+      prevSignificant === 'await' ||
+      prevSignificant === '=>' ||
+      prevSignificant === '&&' ||
+      prevSignificant === '||' ||
+      prevSignificant === '??'
+    );
   };
 
   while (i < code.length) {
@@ -209,6 +300,112 @@ function tokenizeJs(
       emit(i, end, 'comment');
       i = end;
       continue;
+    }
+
+    // JSX tags: <Tag ...>, </Tag>, <>, </>
+    if (
+      jsx &&
+      ch === '<' &&
+      (code[i + 1] === '/' ||
+        code[i + 1] === '>' ||
+        (canStartJsx() && /[a-zA-Z_$]/.test(code[i + 1] ?? '')))
+    ) {
+      // Fragment <> or </>
+      if (code[i + 1] === '>') {
+        emit(i, i + 2, 'punctuation');
+        i += 2;
+        prevSignificant = '>';
+        expectDeclName = null;
+        continue;
+      }
+      const isClosing = code[i + 1] === '/';
+      if (isClosing && code[i + 2] === '>') {
+        emit(i, i + 3, 'punctuation');
+        i += 3;
+        prevSignificant = '>';
+        expectDeclName = null;
+        continue;
+      }
+
+      const nameStart = i + (isClosing ? 2 : 1);
+      if (/[a-zA-Z_$]/.test(code[nameStart] ?? '')) {
+        let nameEnd = nameStart + 1;
+        while (nameEnd < code.length && /[a-zA-Z0-9_.:$-]/.test(code[nameEnd])) {
+          nameEnd += 1;
+        }
+        emit(i, nameStart, 'punctuation');
+        emit(nameStart, nameEnd, 'tag');
+        let j = nameEnd;
+        while (j < code.length) {
+          const c = code[j];
+          if (c === '>') {
+            emit(j, j + 1, 'punctuation');
+            j += 1;
+            prevSignificant = '>';
+            break;
+          }
+          if (c === '/' && code[j + 1] === '>') {
+            emit(j, j + 2, 'punctuation');
+            j += 2;
+            prevSignificant = '>';
+            break;
+          }
+          if (c === '"' || c === "'") {
+            const end = skipQuoted(code, j, c);
+            emit(j, end, 'string');
+            j = end;
+            continue;
+          }
+          if (c === '=') {
+            emit(j, j + 1, 'operator');
+            j += 1;
+            continue;
+          }
+          if (c === '{') {
+            emit(j, j + 1, 'punctuation');
+            j += 1;
+            const exprStart = j;
+            let depth = 1;
+            while (j < code.length && depth > 0) {
+              const inner = code[j];
+              if (inner === '"' || inner === "'" || inner === '`') {
+                j = skipQuoted(code, j, inner);
+                continue;
+              }
+              if (inner === '{') depth += 1;
+              else if (inner === '}') depth -= 1;
+              if (depth > 0) j += 1;
+            }
+            const subTokens = tokenizeJs(
+              code.slice(exprStart, j),
+              baseOffset + exprStart,
+              false,
+              options
+            );
+            for (const st of subTokens) {
+              tokens.push(st);
+            }
+            if (j < code.length && code[j] === '}') {
+              emit(j, j + 1, 'punctuation');
+              j += 1;
+            }
+            continue;
+          }
+          if (/[a-zA-Z_$-]/.test(c)) {
+            let attrEnd = j + 1;
+            while (attrEnd < code.length && /[a-zA-Z0-9_.:$-]/.test(code[attrEnd])) {
+              attrEnd += 1;
+            }
+            emit(j, attrEnd, 'attr');
+            j = attrEnd;
+            continue;
+          }
+          j += 1;
+        }
+        i = j;
+        expectDeclName = null;
+        continue;
+      }
     }
 
     // Strings
@@ -249,7 +446,8 @@ function tokenizeJs(
           const subTokens = tokenizeJs(
             code.slice(exprStart, j),
             baseOffset + exprStart,
-            portugueseMode
+            portugueseMode,
+            options
           );
           for (const st of subTokens) {
             tokens.push(st);
@@ -354,18 +552,32 @@ function tokenizeJs(
         emit(i, j, expectDeclName);
         expectDeclName = null;
       } else if (prevSignificant === '.') {
-        emit(i, j, followedByParen ? 'fn' : 'prop');
-      } else if (JS_KEYWORDS.has(word) || (portugueseMode && isPtJsKeyword(word))) {
+        emit(i, j, followedByParen ? 'fn' : jsx && /^[A-Z]/.test(word) ? 'type' : 'prop');
+      } else if (
+        JS_KEYWORDS.has(word) ||
+        (typescript && TS_KEYWORDS.has(word)) ||
+        (!typescript && !jsx && portugueseMode && isPtJsKeyword(word))
+      ) {
         emit(i, j, 'keyword');
         const normWord = normalizePtKey(word);
-        if (word === 'function' || (portugueseMode && normWord === 'funcao')) {
+        if (word === 'function' || (!typescript && !jsx && portugueseMode && normWord === 'funcao')) {
           expectDeclName = 'fn';
-        } else if (word === 'class' || (portugueseMode && normWord === 'classe')) {
+        } else if (
+          word === 'class' ||
+          (typescript && (word === 'interface' || word === 'type' || word === 'enum')) ||
+          (!typescript && !jsx && portugueseMode && normWord === 'classe')
+        ) {
           expectDeclName = 'type';
         }
-      } else if (JS_CONSTANTS.has(word) || (portugueseMode && isPtJsConstant(word))) {
+      } else if (JS_CONSTANTS.has(word) || (!typescript && !jsx && portugueseMode && isPtJsConstant(word))) {
         emit(i, j, 'number');
-      } else if (JS_GLOBALS.has(word) || (portugueseMode && isPtJsGlobal(word))) {
+      } else if (typescript && TS_TYPE_NAMES.has(word)) {
+        emit(i, j, 'type');
+      } else if (
+        JS_GLOBALS.has(word) ||
+        (jsx && REACT_GLOBALS.has(word)) ||
+        (!typescript && !jsx && portugueseMode && isPtJsGlobal(word))
+      ) {
         emit(i, j, followedByParen ? 'fn' : 'type');
       } else if (followedByParen) {
         emit(i, j, 'fn');
@@ -760,5 +972,9 @@ export function tokenizeCode(
       return tokenizeCss(code, 0, portugueseMode);
     case 'js':
       return tokenizeJs(code, 0, portugueseMode);
+    case 'ts':
+      return tokenizeJs(code, 0, false, {typescript: true, jsx: false});
+    case 'react':
+      return tokenizeJs(code, 0, false, {typescript: true, jsx: true});
   }
 }

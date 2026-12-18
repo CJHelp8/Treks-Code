@@ -24,7 +24,8 @@ export const MAX_DISPLAY_NAME_LENGTH = 120;
 export const MAX_EMAIL_LENGTH = 254;
 export const MAX_PHOTO_URL_LENGTH = 40000;
 export const VALID_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
-export const ALL_WEB_TABS: WebTab[] = ['html', 'css', 'js'];
+export const ALL_WEB_TABS: WebTab[] = ['html', 'css', 'js', 'ts', 'react'];
+export const DEFAULT_WEB_TABS: WebTab[] = ['html', 'css', 'js', 'ts', 'react'];
 
 function sanitizeTitle(raw: string): string {
   const trimmed = raw.trim().slice(0, MAX_TITLE_LENGTH);
@@ -40,19 +41,26 @@ function sanitizeMode(raw: unknown): 'web' | 'python' {
 }
 
 export function sanitizeInitialEditorLayout(raw: unknown): InitialEditorLayout {
-  return raw === 'split' ? 'split' : 'code-only';
+  if (raw === 'split' || raw === 'triple') return raw;
+  return 'code-only';
 }
 
 export function sanitizeWebTabs(raw: unknown): WebTab[] {
-  if (!Array.isArray(raw)) return [...ALL_WEB_TABS];
+  if (!Array.isArray(raw)) return [...DEFAULT_WEB_TABS];
   const validSet = new Set<WebTab>();
   for (const item of raw) {
-    if (item === 'html' || item === 'css' || item === 'js') {
+    if (
+      item === 'html' ||
+      item === 'css' ||
+      item === 'js' ||
+      item === 'ts' ||
+      item === 'react'
+    ) {
       validSet.add(item);
     }
   }
   const ordered = ALL_WEB_TABS.filter((tab) => validSet.has(tab));
-  return ordered.length > 0 ? ordered : [...ALL_WEB_TABS];
+  return ordered.length > 0 ? ordered : [...DEFAULT_WEB_TABS];
 }
 
 export function toMillis(value: unknown): number {
@@ -133,7 +141,9 @@ export async function ensureUserProfile(user: User): Promise<UserProfileData> {
   }
 
   const savedLayout: InitialEditorLayout | undefined =
-    existingData.initialEditorLayout === 'split' || existingData.initialEditorLayout === 'code-only'
+    existingData.initialEditorLayout === 'split' ||
+    existingData.initialEditorLayout === 'triple' ||
+    existingData.initialEditorLayout === 'code-only'
       ? existingData.initialEditorLayout
       : undefined;
 
@@ -238,6 +248,8 @@ export function subscribeUserSnippets(
           html: typeof data.html === 'string' ? data.html : '',
           css: typeof data.css === 'string' ? data.css : '',
           js: typeof data.js === 'string' ? data.js : '',
+          ts: typeof data.ts === 'string' ? data.ts : '',
+          react: typeof data.react === 'string' ? data.react : '',
           python: typeof data.python === 'string' ? data.python : '',
           isLocked: data.isLocked === true,
           lockPasswordHash:
@@ -269,6 +281,8 @@ export async function createUserSnippet(
     html: string;
     css: string;
     js: string;
+    ts?: string;
+    react?: string;
     python?: string;
     isLocked?: boolean;
     lockPasswordHash?: string;
@@ -295,6 +309,8 @@ export async function createUserSnippet(
       html: sanitizeCode(payload.html),
       css: sanitizeCode(payload.css),
       js: sanitizeCode(payload.js),
+      ts: sanitizeCode(payload.ts ?? ''),
+      react: sanitizeCode(payload.react ?? ''),
       python: sanitizeCode(payload.python ?? ''),
       isLocked,
       lockPasswordHash,
@@ -316,6 +332,8 @@ export async function updateUserSnippet(
     html: string;
     css: string;
     js: string;
+    ts?: string;
+    react?: string;
     python?: string;
   }
 ): Promise<void> {
@@ -334,6 +352,8 @@ export async function updateUserSnippet(
       html: sanitizeCode(payload.html),
       css: sanitizeCode(payload.css),
       js: sanitizeCode(payload.js),
+      ts: sanitizeCode(payload.ts ?? ''),
+      react: sanitizeCode(payload.react ?? ''),
       python: sanitizeCode(payload.python ?? ''),
       updatedAt: serverTimestamp(),
     });

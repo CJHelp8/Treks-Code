@@ -19,6 +19,7 @@ import {
   parseColorToken,
   rgbToHsv,
 } from '../utils/colors';
+import {SlidingSegmented} from './SlidingSegmented';
 
 interface ColorPalettePopoverProps {
   initialColor: RgbaColor;
@@ -357,17 +358,15 @@ export function ColorPalettePopover({
         width: clampedWidth,
         maxHeight: 'calc(100dvh - 24px)',
       }}
-      className={`anim-dropdown-in origin-top-left fixed z-[70] overflow-y-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3.5 text-neutral-900 dark:text-neutral-100 select-none ${
-        isDragging ? 'shadow-2xl ring-1 ring-blue-500/40 dark:ring-sky-400/40' : 'shadow-xl'
+      className={`anim-dropdown-in origin-top-left fixed z-[70] overflow-y-auto rounded-2xl border treks-glass-popover p-3.5 text-neutral-900 dark:text-neutral-100 select-none ${
+        isDragging ? 'ring-1 ring-blue-500/45 dark:ring-sky-400/45' : ''
       }`}
     >
       {/* Draggable header bar */}
       <div
         onPointerDown={handleHeaderPointerDown}
-        data-tooltip="Arraste para mover a paleta de cores"
-        className={`flex items-center justify-between gap-2 mb-3 pb-2 -mx-1 px-1 rounded-lg border-b border-neutral-100 dark:border-neutral-900 touch-none ${
-          isDragging ? 'cursor-grabbing' : 'cursor-grab'
-        }`}
+        data-tooltip="Mover paleta"
+        className="flex items-center justify-between gap-2 mb-3 pb-2 -mx-1 px-1 rounded-lg border-b border-black/[0.07] dark:border-white/[0.09] touch-none cursor-move"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <div
@@ -398,7 +397,7 @@ export function ColorPalettePopover({
         <button
           type="button"
           onClick={onClose}
-          data-tooltip="Fechar paleta de cores"
+          data-tooltip="Fechar (Esc)"
           aria-label="Fechar paleta de cores"
           className="p-1 text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-90 cursor-pointer shrink-0"
         >
@@ -489,7 +488,7 @@ export function ColorPalettePopover({
               setHue(nextHue);
               emitColor(nextHue, sat, val, alpha);
             }}
-            data-tooltip="Ajustar matiz da cor"
+            data-tooltip="Matiz"
             style={{
               background:
                 'linear-gradient(to right, #ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)',
@@ -512,7 +511,7 @@ export function ColorPalettePopover({
               setAlpha(nextAlpha);
               emitColor(hue, sat, val, nextAlpha);
             }}
-            data-tooltip="Ajustar opacidade da cor"
+            data-tooltip="Opacidade"
             className="flex-1 h-1.5 rounded-full appearance-none bg-neutral-200 dark:bg-neutral-800 cursor-pointer accent-neutral-900 dark:accent-neutral-100"
           />
           <span className="text-[11px] font-mono tabular-nums text-neutral-500 dark:text-neutral-400 w-8 text-right">
@@ -562,23 +561,20 @@ export function ColorPalettePopover({
 
       {/* Format switch + code input */}
       <div className="flex items-center gap-1.5 pt-2.5 border-t border-neutral-100 dark:border-neutral-800">
-        <div className="flex items-center p-0.5 rounded-md bg-neutral-100 dark:bg-neutral-900 shrink-0">
-          {(['hex', 'rgb', 'hsl'] as ColorFormat[]).map((fmt) => (
-            <button
-              key={fmt}
-              type="button"
-              onClick={() => handleFormatChange(fmt)}
-              data-tooltip={`Formato ${fmt.toUpperCase()}`}
-              className={`px-1.5 py-1 text-[10px] font-semibold uppercase rounded transition-all duration-150 active:scale-95 cursor-pointer ${
-                format === fmt
-                  ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 shadow-xs'
-                  : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
-              }`}
-            >
-              {fmt}
-            </button>
-          ))}
-        </div>
+        <SlidingSegmented<ColorFormat>
+          role="radiogroup"
+          ariaLabel="Formato da cor"
+          size="xs"
+          value={format}
+          onChange={handleFormatChange}
+          containerClassName="shrink-0"
+          itemClassName="uppercase text-[10px] font-semibold px-1.5"
+          items={(['hex', 'rgb', 'hsl'] as ColorFormat[]).map((fmt) => ({
+            id: fmt,
+            label: fmt,
+            tooltip: `Formato ${fmt.toUpperCase()}`,
+          }))}
+        />
 
         <input
           type="text"

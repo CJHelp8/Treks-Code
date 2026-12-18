@@ -88,8 +88,8 @@ export function useSlidingIndicator<T extends string>(
         height: `${rect.height}px`,
         opacity: 1,
         transition: animate
-          ? 'transform 480ms cubic-bezier(0.22, 1, 0.36, 1), width 480ms cubic-bezier(0.22, 1, 0.36, 1), height 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out'
-          : 'opacity 200ms ease-out',
+          ? 'transform 240ms cubic-bezier(0.35, 0.8, 0.5, 1), width 240ms cubic-bezier(0.35, 0.8, 0.5, 1), height 240ms cubic-bezier(0.35, 0.8, 0.5, 1), opacity 180ms ease-out'
+          : 'opacity 180ms ease-out',
       }
     : {
         opacity: 0,

@@ -4,6 +4,7 @@ import {
   translatePortugueseHtml,
   translatePortugueseJs,
 } from './portugueseCode';
+import {transpileUserScript} from './runner';
 
 export interface CodeDiagnostic {
   id: string;
@@ -928,12 +929,46 @@ export function validateJs(
   return diagnostics;
 }
 
+export function validateTsOrReact(
+  code: string,
+  tab: 'ts' | 'react'
+): CodeDiagnostic[] {
+  const diagnostics: CodeDiagnostic[] = [];
+  if (!code.trim()) return diagnostics;
+
+  const {unclosedError} = maskJsNonCode(code);
+  if (unclosedError) {
+    diagnostics.push({...unclosedError, tab});
+    return diagnostics;
+  }
+
+  const transpiled = transpileUserScript(code, tab);
+  if (transpiled.error) {
+    const lineMatch =
+      transpiled.error.match(/\((\d+):\d+\)/) ||
+      transpiled.error.match(/\bline\s+(\d+)\b/i);
+    const line = lineMatch ? Math.max(1, parseInt(lineMatch[1], 10)) : 1;
+    const label = tab === 'react' ? 'React/TSX' : 'TypeScript';
+    diagnostics.push({
+      id: `${tab}-syntax-${line}`,
+      tab,
+      line,
+      severity: 'error',
+      message: `Erro de sintaxe em ${label}: ${transpiled.error}`,
+    });
+  }
+
+  return diagnostics;
+}
+
 export function analyzeCode(
   html: string,
   css: string,
   js: string,
-  webTabs: WebTab[] = ['html', 'css', 'js'],
-  portugueseMode = false
+  webTabs: WebTab[] = ['html', 'css', 'js', 'ts', 'react'],
+  portugueseMode = false,
+  ts = '',
+  react = ''
 ): CodeDiagnostic[] {
   const enabled = new Set<WebTab>(webTabs);
   const activeHtml = enabled.has('html') ? html : '';
@@ -941,5 +976,7 @@ export function analyzeCode(
     ...(enabled.has('html') ? validateHtml(html, portugueseMode) : []),
     ...(enabled.has('css') ? validateCss(css, portugueseMode) : []),
     ...(enabled.has('js') ? validateJs(js, activeHtml, portugueseMode) : []),
+    ...(enabled.has('ts') ? validateTsOrReact(ts, 'ts') : []),
+    ...(enabled.has('react') ? validateTsOrReact(react, 'react') : []),
   ];
 }

@@ -6,12 +6,16 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Lock,
   Minimize2,
   Plus,
   Search,
+  Sparkles,
   Split,
+  Square,
   Trash2,
   Unlock,
   Wand2,
@@ -35,6 +39,7 @@ import {
   applyTabIndent,
 } from '../utils/autoIndent';
 import {playKeystrokeSound} from '../utils/sound';
+import {formatAiDuration, useAiElapsedMs} from '../utils/aiTime';
 import {formatShortcutText, matchesShortcut} from '../utils/shortcuts';
 import {
   AutocompleteItem,
@@ -48,6 +53,7 @@ import {useAnimatedPresence} from '../utils/useAnimatedPresence';
 import {useSlidingIndicator} from '../utils/useSlidingIndicator';
 import {AutocompletePopup} from './AutocompletePopup';
 import {ColorPalettePopover} from './ColorPalettePopover';
+import {MagneticButton, MagneticCluster} from './MagneticButtons';
 
 interface CodeEditorProps {
   webTabs: WebTab[];
@@ -55,6 +61,9 @@ interface CodeEditorProps {
   html: string;
   css: string;
   js: string;
+  ts?: string;
+  react?: string;
+  focusTrigger?: number;
   diagnostics: CodeDiagnostic[];
   typingSoundEnabled: boolean;
   typingSoundVolume: number;
@@ -65,6 +74,13 @@ interface CodeEditorProps {
   allowGlobalFindShortcut?: boolean;
   isLocked?: boolean;
   isFocusMode?: boolean;
+  isAiWorking?: boolean;
+  isAiWritingCode?: boolean;
+  aiWorkingStartedAt?: number | null;
+  aiStepLabel?: string | null;
+  aiStreamActiveLang?: LanguageTab | null;
+  aiStreamCode?: Partial<Record<LanguageTab, string>> | null;
+  onStopAi?: () => void;
   onExitFocusMode?: () => void;
   onToggleLock?: () => void;
   onTabChange: (tab: LanguageTab) => void;
@@ -78,22 +94,34 @@ interface CodeEditorProps {
   onRunShortcut: () => void;
 }
 
-const WEB_TABS: {id: WebTab; label: string; shortLabel?: string}[] = [
-  {id: 'html', label: 'HTML'},
-  {id: 'css', label: 'CSS'},
-  {id: 'js', label: 'JavaScript', shortLabel: 'JS'},
+const WEB_TABS: {
+  id: WebTab;
+  label: string;
+  shortLabel?: string;
+  shortcutId: 'tabHtml' | 'tabCss' | 'tabJs' | 'tabTs' | 'tabReact';
+  quickKey: string;
+}[] = [
+  {id: 'html', label: 'HTML', shortcutId: 'tabHtml', quickKey: '1'},
+  {id: 'css', label: 'CSS', shortcutId: 'tabCss', quickKey: '2'},
+  {id: 'js', label: 'JavaScript', shortLabel: 'JS', shortcutId: 'tabJs', quickKey: '3'},
+  {id: 'ts', label: 'TypeScript', shortLabel: 'TS', shortcutId: 'tabTs', quickKey: '4'},
+  {id: 'react', label: 'React', shortcutId: 'tabReact', quickKey: '5'},
 ];
 
 const PLACEHOLDERS: Record<LanguageTab, string> = {
   html: '<!-- Escreva a estrutura HTML aqui -->',
   css: '/* Escreva os estilos CSS aqui */',
   js: '// Escreva a lógica JavaScript aqui',
+  ts: '// Escreva seu código TypeScript tipado aqui',
+  react: '// Escreva seu componente React (suporta framer-motion / motion/react e lucide-react)',
 };
 
 const PT_PLACEHOLDERS: Record<LanguageTab, string> = {
   html: '<!-- Escreva HTML em português (ex.: <caixa>, <título>, <botão>) -->',
   css: '/* Escreva CSS em português (ex.: cor:, cor-fundo:, exibição: flexível;) */',
   js: '// Escreva JS em português (ex.: constante, função, se, mostrar(...))',
+  ts: '// Escreva seu código TypeScript tipado aqui',
+  react: '// Escreva seu componente React aqui (ex.: export default function App() { ... })',
 };
 
 interface PickerTarget {
@@ -113,6 +141,9 @@ export function CodeEditor({
   html,
   css,
   js,
+  ts = '',
+  react = '',
+  focusTrigger = 0,
   diagnostics,
   typingSoundEnabled,
   typingSoundVolume,
@@ -123,6 +154,13 @@ export function CodeEditor({
   allowGlobalFindShortcut = true,
   isLocked = false,
   isFocusMode = false,
+  isAiWorking = false,
+  isAiWritingCode = false,
+  aiWorkingStartedAt = null,
+  aiStepLabel = null,
+  aiStreamActiveLang = null,
+  aiStreamCode = null,
+  onStopAi,
   onExitFocusMode,
   onToggleLock,
   onTabChange,
@@ -159,6 +197,8 @@ export function CodeEditor({
   const [replaceQuery, setReplaceQuery] = useState('');
   const [matchCase, setMatchCase] = useState(false);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const aiElapsedMs = useAiElapsedMs(isAiWorking ? aiWorkingStartedAt : null);
+  const streamScrollRef = useRef<HTMLDivElement>(null);
 
   const fallbackWebTab: WebTab = webTabs[0] ?? 'html';
   const effectiveTab: LanguageTab = webTabs.includes(activeTab)
@@ -166,7 +206,7 @@ export function CodeEditor({
     : fallbackWebTab;
   const enabledWebTabs = WEB_TABS.filter((tab) => webTabs.includes(tab.id));
   const removedWebTabs = WEB_TABS.filter((tab) => !webTabs.includes(tab.id));
-  const values: Record<LanguageTab, string> = {html, css, js};
+  const values: Record<LanguageTab, string> = {html, css, js, ts, react};
   const currentCode = values[effectiveTab];
 
   const latestCodeRef = useRef(currentCode);
@@ -193,7 +233,7 @@ export function CodeEditor({
   useEffect(() => {
     const prevTab = prevTabRef.current;
     if (prevTab !== effectiveTab) {
-      const order: LanguageTab[] = ['html', 'css', 'js'];
+      const order: LanguageTab[] = ['html', 'css', 'js', 'ts', 'react'];
       const dir =
         order.indexOf(effectiveTab) >= order.indexOf(prevTab) ? 'next' : 'prev';
       setSwitchAnim((prev) => ({kind: dir, parity: prev?.parity === 1 ? 0 : 1}));
@@ -201,15 +241,31 @@ export function CodeEditor({
     prevTabRef.current = effectiveTab;
   }, [effectiveTab]);
 
+  useEffect(() => {
+    if (focusTrigger > 0) {
+      requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+      });
+    }
+  }, [focusTrigger]);
+
   const diagnosticsPresence = useAnimatedPresence(
     diagnostics.length > 0 && showDiagnostics,
     235
   );
 
+  const isFirstTabRenderRef = useRef(true);
   useEffect(() => {
     setPickerTarget(null);
     setAutocomplete(null);
     setAutocompleteIndex(0);
+    if (isFirstTabRenderRef.current) {
+      isFirstTabRenderRef.current = false;
+      return;
+    }
+    if (textareaRef.current && document.activeElement === textareaRef.current) {
+      textareaRef.current.blur();
+    }
   }, [effectiveTab]);
 
   const lineCount = useMemo(() => {
@@ -222,6 +278,143 @@ export function CodeEditor({
     `${webTabs.join(',')}-${isLocked ? '1' : '0'}-${diagnostics.length > 0 ? '1' : '0'}`
   );
 
+  const toolbarScrollRef = useRef<HTMLDivElement>(null);
+  const toolbarContentRef = useRef<HTMLDivElement>(null);
+  const toolbarSuppressClickRef = useRef(false);
+  const [canScrollToolbarLeft, setCanScrollToolbarLeft] = useState(false);
+  const [canScrollToolbarRight, setCanScrollToolbarRight] = useState(false);
+  const [isDraggingToolbar, setIsDraggingToolbar] = useState(false);
+
+  const updateToolbarScrollState = useCallback(() => {
+    const el = toolbarScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setCanScrollToolbarLeft(el.scrollLeft > 2);
+    setCanScrollToolbarRight(maxScroll - el.scrollLeft > 2);
+  }, []);
+
+  useEffect(() => {
+    updateToolbarScrollState();
+    const scrollEl = toolbarScrollRef.current;
+    const contentEl = toolbarContentRef.current;
+    if (!scrollEl) return;
+
+    const handleScroll = () => updateToolbarScrollState();
+    scrollEl.addEventListener('scroll', handleScroll, {passive: true});
+    window.addEventListener('resize', updateToolbarScrollState);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => updateToolbarScrollState());
+      observer.observe(scrollEl);
+      if (contentEl) observer.observe(contentEl);
+    }
+
+    const handleWheel = (event: WheelEvent) => {
+      if (scrollEl.scrollWidth <= scrollEl.clientWidth + 1) return;
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        event.preventDefault();
+        scrollEl.scrollLeft += event.deltaY;
+        updateToolbarScrollState();
+      }
+    };
+    scrollEl.addEventListener('wheel', handleWheel, {passive: false});
+
+    return () => {
+      scrollEl.removeEventListener('scroll', handleScroll);
+      scrollEl.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('resize', updateToolbarScrollState);
+      observer?.disconnect();
+    };
+  }, [
+    updateToolbarScrollState,
+    webTabs.length,
+    isLocked,
+    canSplitHtml,
+    isFocusMode,
+    isSearchOpen,
+    copied,
+    diagnostics.length,
+  ]);
+
+  useEffect(() => {
+    const scrollEl = toolbarScrollRef.current;
+    if (!scrollEl) return;
+    const tabEl = scrollEl.querySelector<HTMLElement>(
+      `[data-editor-tab="${effectiveTab}"]`
+    );
+    if (!tabEl) return;
+    const scrollRect = scrollEl.getBoundingClientRect();
+    const tabRect = tabEl.getBoundingClientRect();
+    const edgePad = 36;
+    if (tabRect.left < scrollRect.left + edgePad) {
+      scrollEl.scrollBy({
+        left: tabRect.left - (scrollRect.left + edgePad),
+        behavior: 'smooth',
+      });
+    } else if (tabRect.right > scrollRect.right - edgePad) {
+      scrollEl.scrollBy({
+        left: tabRect.right - (scrollRect.right - edgePad),
+        behavior: 'smooth',
+      });
+    }
+  }, [effectiveTab, webTabs.length]);
+
+  useEffect(() => {
+    return () => {
+      document.documentElement.removeAttribute('data-treks-cursor-lock');
+    };
+  }, []);
+
+  const scrollToolbarBy = useCallback((delta: number) => {
+    toolbarScrollRef.current?.scrollBy({
+      left: delta,
+      behavior: 'smooth',
+    });
+  }, []);
+
+  const handleToolbarPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || event.pointerType === 'touch') return;
+      const scrollEl = toolbarScrollRef.current;
+      if (!scrollEl || scrollEl.scrollWidth <= scrollEl.clientWidth + 1) return;
+
+      const startX = event.clientX;
+      const startScrollLeft = scrollEl.scrollLeft;
+      let dragged = false;
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const dx = moveEvent.clientX - startX;
+        if (!dragged && Math.abs(dx) >= 5) {
+          dragged = true;
+          setIsDraggingToolbar(true);
+        }
+        if (dragged) {
+          scrollEl.scrollLeft = startScrollLeft - dx;
+          updateToolbarScrollState();
+        }
+      };
+
+      const finishDrag = () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', finishDrag);
+        window.removeEventListener('pointercancel', finishDrag);
+        setIsDraggingToolbar(false);
+        if (dragged) {
+          toolbarSuppressClickRef.current = true;
+          window.setTimeout(() => {
+            toolbarSuppressClickRef.current = false;
+          }, 60);
+        }
+      };
+
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', finishDrag);
+      window.addEventListener('pointercancel', finishDrag);
+    },
+    [updateToolbarScrollState]
+  );
+
   const charCount = currentCode.length;
 
   const lineCounts = useMemo(
@@ -229,8 +422,10 @@ export function CodeEditor({
       html: html.trim() ? html.split('\n').length : 0,
       css: css.trim() ? css.split('\n').length : 0,
       js: js.trim() ? js.split('\n').length : 0,
+      ts: ts.trim() ? ts.split('\n').length : 0,
+      react: react.trim() ? react.split('\n').length : 0,
     }),
-    [html, css, js]
+    [html, css, js, ts, react]
   );
 
   const lastNonEmptyDiagnosticsRef = useRef<CodeDiagnostic[]>(diagnostics);
@@ -243,6 +438,8 @@ export function CodeEditor({
       html: [],
       css: [],
       js: [],
+      ts: [],
+      react: [],
     };
     for (const item of diagnostics) {
       grouped[item.tab]?.push(item);
@@ -478,6 +675,59 @@ export function CodeEditor({
     () => tokenizeCode(currentCode, effectiveTab, portugueseMode),
     [currentCode, effectiveTab, portugueseMode]
   );
+
+  const streamAvailableTabs = useMemo(() => {
+    if (!aiStreamCode) return [] as LanguageTab[];
+    return (['html', 'css', 'js', 'ts', 'react'] as LanguageTab[]).filter(
+      (tab) => typeof aiStreamCode[tab] === 'string' && aiStreamCode[tab]!.length > 0
+    );
+  }, [aiStreamCode]);
+
+  const activeStreamTab: LanguageTab =
+    aiStreamActiveLang && aiStreamCode?.[aiStreamActiveLang]
+      ? aiStreamActiveLang
+      : aiStreamCode?.[effectiveTab]
+      ? effectiveTab
+      : streamAvailableTabs[streamAvailableTabs.length - 1] ?? effectiveTab;
+
+  const streamedCodeText = isAiWritingCode
+    ? aiStreamCode?.[activeStreamTab] ?? ''
+    : '';
+  const hasStreamedCode = isAiWritingCode && streamedCodeText.length > 0;
+  const streamLineCount = useMemo(
+    () => (hasStreamedCode ? streamedCodeText.split('\n').length : 0),
+    [hasStreamedCode, streamedCodeText]
+  );
+
+  const streamSegments = useMemo(() => {
+    if (!hasStreamedCode) {
+      return [] as {text: string; tokenType: SyntaxTokenType | null}[];
+    }
+    const tokens = tokenizeCode(streamedCodeText, activeStreamTab, portugueseMode);
+    if (tokens.length === 0) {
+      return [{text: streamedCodeText, tokenType: null as SyntaxTokenType | null}];
+    }
+    const out: {text: string; tokenType: SyntaxTokenType | null}[] = [];
+    let cursor = 0;
+    for (const t of tokens) {
+      if (t.start > cursor) {
+        out.push({text: streamedCodeText.slice(cursor, t.start), tokenType: null});
+      }
+      if (t.end > t.start) {
+        out.push({text: streamedCodeText.slice(t.start, t.end), tokenType: t.type});
+      }
+      cursor = Math.max(cursor, t.end);
+    }
+    if (cursor < streamedCodeText.length) {
+      out.push({text: streamedCodeText.slice(cursor), tokenType: null});
+    }
+    return out;
+  }, [hasStreamedCode, streamedCodeText, activeStreamTab, portugueseMode]);
+
+  useEffect(() => {
+    if (!hasStreamedCode || !streamScrollRef.current) return;
+    streamScrollRef.current.scrollTop = streamScrollRef.current.scrollHeight;
+  }, [hasStreamedCode, streamedCodeText.length, activeStreamTab]);
 
   const mirrorSegments = useMemo(() => {
     if (
@@ -894,6 +1144,141 @@ export function CodeEditor({
       }
     }
 
+    // Quick editing & delete shortcuts inside the code textarea
+    if (isMod && event.shiftKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      setAutocomplete(null);
+      const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1;
+      const lineEndRaw = value.indexOf('\n', selectionEnd);
+      const deleteStart =
+        lineEndRaw === -1 && lineStart > 0 ? lineStart - 1 : lineStart;
+      const deleteEnd = lineEndRaw === -1 ? value.length : lineEndRaw + 1;
+      const nextValue = value.slice(0, deleteStart) + value.slice(deleteEnd);
+      const nextCaret = Math.min(lineStart, nextValue.length);
+      onChangeCode(effectiveTab, nextValue);
+      requestAnimationFrame(() => {
+        textarea.selectionStart = nextCaret;
+        textarea.selectionEnd = nextCaret;
+      });
+      return;
+    }
+
+    if (isMod && event.shiftKey && event.key.toLowerCase() === 'd') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      setAutocomplete(null);
+      if (selectionEnd > selectionStart) {
+        const selected = value.slice(selectionStart, selectionEnd);
+        const nextValue =
+          value.slice(0, selectionEnd) + selected + value.slice(selectionEnd);
+        onChangeCode(effectiveTab, nextValue);
+        requestAnimationFrame(() => {
+          textarea.selectionStart = selectionEnd;
+          textarea.selectionEnd = selectionEnd + selected.length;
+        });
+      } else {
+        const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1;
+        const lineEndRaw = value.indexOf('\n', selectionStart);
+        const lineEnd = lineEndRaw === -1 ? value.length : lineEndRaw;
+        const lineText = value.slice(lineStart, lineEnd);
+        const nextValue =
+          value.slice(0, lineEnd) + '\n' + lineText + value.slice(lineEnd);
+        const delta = lineText.length + 1;
+        onChangeCode(effectiveTab, nextValue);
+        requestAnimationFrame(() => {
+          textarea.selectionStart = selectionStart + delta;
+          textarea.selectionEnd = selectionStart + delta;
+        });
+      }
+      return;
+    }
+
+    if (event.altKey && !isMod && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      setAutocomplete(null);
+      const blockStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1;
+      const blockEndRaw = value.indexOf('\n', selectionEnd);
+      const blockEnd = blockEndRaw === -1 ? value.length : blockEndRaw;
+      const blockText = value.slice(blockStart, blockEnd);
+      if (event.key === 'ArrowUp' && blockStart > 0) {
+        const prevLineStart = value.lastIndexOf('\n', Math.max(0, blockStart - 2)) + 1;
+        const prevLineText = value.slice(prevLineStart, blockStart - 1);
+        const nextValue =
+          value.slice(0, prevLineStart) +
+          blockText +
+          '\n' +
+          prevLineText +
+          value.slice(blockEnd);
+        const shift = prevLineText.length + 1;
+        onChangeCode(effectiveTab, nextValue);
+        requestAnimationFrame(() => {
+          textarea.selectionStart = selectionStart - shift;
+          textarea.selectionEnd = selectionEnd - shift;
+        });
+      } else if (event.key === 'ArrowDown' && blockEnd < value.length) {
+        const nextLineEndRaw = value.indexOf('\n', blockEnd + 1);
+        const nextLineEnd = nextLineEndRaw === -1 ? value.length : nextLineEndRaw;
+        const nextLineText = value.slice(blockEnd + 1, nextLineEnd);
+        const nextValue =
+          value.slice(0, blockStart) +
+          nextLineText +
+          '\n' +
+          blockText +
+          value.slice(nextLineEnd);
+        const shift = nextLineText.length + 1;
+        onChangeCode(effectiveTab, nextValue);
+        requestAnimationFrame(() => {
+          textarea.selectionStart = selectionStart + shift;
+          textarea.selectionEnd = selectionEnd + shift;
+        });
+      }
+      return;
+    }
+
+    if (isMod && !event.altKey && !event.shiftKey && event.key === ';') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      setAutocomplete(null);
+      const lineStart = value.lastIndexOf('\n', Math.max(0, selectionStart - 1)) + 1;
+      const lineEndRaw = value.indexOf('\n', selectionEnd);
+      const lineEnd = lineEndRaw === -1 ? value.length : lineEndRaw;
+      const block = value.slice(lineStart, lineEnd);
+      const lines = block.split('\n');
+      const isHtml = effectiveTab === 'html';
+      const isCss = effectiveTab === 'css';
+      const toggled = lines.map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (isHtml) {
+          return trimmed.startsWith('<!--') && trimmed.endsWith('-->')
+            ? line.replace(/<!--\s?/, '').replace(/\s?-->/, '')
+            : line.replace(/^(\s*)/, '$1<!-- ') + ' -->';
+        }
+        if (isCss) {
+          return trimmed.startsWith('/*') && trimmed.endsWith('*/')
+            ? line.replace(/\/\*\s?/, '').replace(/\s?\*\//, '')
+            : line.replace(/^(\s*)/, '$1/* ') + ' */';
+        }
+        return /^\s*\/\/\s?/.test(line)
+          ? line.replace(/^(\s*)\/\/\s?/, '$1')
+          : line.replace(/^(\s*)/, '$1// ');
+      });
+      const nextBlock = toggled.join('\n');
+      const nextValue = value.slice(0, lineStart) + nextBlock + value.slice(lineEnd);
+      onChangeCode(effectiveTab, nextValue);
+      requestAnimationFrame(() => {
+        textarea.selectionStart = lineStart;
+        textarea.selectionEnd = lineStart + nextBlock.length;
+      });
+      return;
+    }
+
     const ignoredKeys = new Set([
       'Shift',
       'Control',
@@ -1024,167 +1409,270 @@ export function CodeEditor({
           borderColor: editorScheme.border,
           color: editorScheme.mutedText,
         }}
-        className="min-h-11 shrink-0 px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0 max-w-full overflow-hidden transition-colors duration-200"
+        className="min-h-11 shrink-0 px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0 max-w-full overflow-visible transition-colors duration-200"
       >
-        <div
-          ref={tabIndicator.containerRef}
-          role="tablist"
-          aria-label="Linguagens"
-          className="anim-tabbar-in relative flex items-center gap-1.5 min-w-0 max-w-full"
-        >
-          {tabIndicator.hasIndicator && (
-            <span
-              aria-hidden="true"
+        <div className="relative flex-none max-w-full min-w-0 overflow-hidden flex items-center">
+          {canScrollToolbarLeft && (
+            <div
               style={{
-                ...tabIndicator.indicatorStyle,
-                backgroundColor: editorScheme.activeTabBg,
-                borderColor: editorScheme.border,
+                background: `linear-gradient(to right, ${editorScheme.chromeBg} 68%, transparent)`,
               }}
-              className="pointer-events-none absolute top-0 left-0 rounded-md border shadow-xs"
-            />
-          )}
-          {enabledWebTabs.map((tab) => {
-            const isActive = effectiveTab === tab.id;
-            const count = lineCounts[tab.id];
-            const tabIssues = diagnosticsByTab[tab.id];
-            const hasError = tabIssues.some((item) => item.severity === 'error');
-            const langAccentClass =
-              tab.id === 'html'
-                ? editorScheme.isDark
-                  ? 'text-orange-400'
-                  : 'text-orange-600'
-                : tab.id === 'css'
-                ? editorScheme.isDark
-                  ? 'text-sky-400'
-                  : 'text-sky-600'
-                : editorScheme.isDark
-                ? 'text-amber-400'
-                : 'text-amber-600';
-            return (
-              <div
-                key={tab.id}
-                ref={tabIndicator.registerItem(tab.id)}
-                style={
-                  isActive && !tabIndicator.hasIndicator
-                    ? {
-                        backgroundColor: editorScheme.activeTabBg,
-                        color: editorScheme.activeTabText,
-                        borderColor: editorScheme.border,
-                      }
-                    : {
-                        color: isActive ? editorScheme.activeTabText : editorScheme.mutedText,
-                        borderColor: 'transparent',
-                      }
-                }
-                className={`anim-chip-in relative z-10 inline-flex items-center rounded-md transition-[color,opacity] duration-200 whitespace-nowrap border ${
-                  isActive ? '' : 'hover:opacity-90'
-                }`}
+              className="absolute inset-y-0 left-0 z-20 flex items-center pr-3 pointer-events-none"
+            >
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => scrollToolbarBy(-200)}
+                data-tooltip="Abas anteriores"
+                aria-label="Rolar abas para a esquerda"
+                style={{
+                  backgroundColor: editorScheme.activeTabBg,
+                  borderColor: editorScheme.border,
+                  color: editorScheme.activeTabText,
+                }}
+                className="pointer-events-auto h-7 w-7 rounded-md border shadow-xs inline-flex items-center justify-center transition-transform duration-150 active:scale-90 cursor-pointer"
               >
-                <button
-                  role="tab"
-                  type="button"
-                  aria-selected={isActive}
-                  onClick={() => onTabChange(tab.id)}
-                  data-tooltip={`Abrir código ${tab.label}`}
-                  className={`py-1.5 text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-opacity duration-150 active:opacity-80 ${
-                    enabledWebTabs.length > 1 ? 'pl-3 pr-1' : 'px-3'
-                  }`}
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          <div
+            ref={toolbarScrollRef}
+            onPointerDown={handleToolbarPointerDown}
+            onClickCapture={(event) => {
+              if (toolbarSuppressClickRef.current) {
+                event.preventDefault();
+                event.stopPropagation();
+                toolbarSuppressClickRef.current = false;
+              }
+            }}
+            className="treks-no-scrollbar flex-1 min-w-0 overflow-x-auto overflow-y-hidden flex items-center select-none"
+          >
+            <div ref={toolbarContentRef} className="w-max flex flex-nowrap items-center">
+              <MagneticCluster
+                distance={76}
+                maxScale={1.04}
+                lift={1.5}
+                className="shrink-0 overflow-visible"
+              >
+                <div
+                  ref={tabIndicator.containerRef}
+                  role="tablist"
+                  aria-label="Linguagens"
+                  style={{borderColor: editorScheme.border}}
+                  className={`${
+                    editorScheme.isDark
+                      ? 'treks-shuttle-track-editor-dark'
+                      : 'treks-shuttle-track-editor-light'
+                  } anim-tabbar-in relative flex flex-nowrap items-center gap-1 p-0.5 rounded-lg border shrink-0 overflow-visible`}
                 >
-                  <span
-                    aria-hidden="true"
-                    className={`font-mono text-[10px] font-bold ${langAccentClass}`}
-                  >
-                    {tab.id === 'html' ? '<>' : tab.id === 'css' ? '#' : '()'}
-                  </span>
-                  {tab.shortLabel ? (
-                    <>
-                      <span className="@[480px]:hidden">{tab.shortLabel}</span>
-                      <span className="hidden @[480px]:inline">{tab.label}</span>
-                    </>
-                  ) : (
-                    <span>{tab.label}</span>
-                  )}
-                  {tabIssues.length > 0 ? (
+                  {tabIndicator.hasIndicator && (
                     <span
-                      className={`font-mono text-[11px] tabular-nums font-semibold ${
-                        hasError
-                          ? editorScheme.isDark
-                            ? 'text-red-400'
-                            : 'text-red-600'
-                          : editorScheme.isDark
+                      aria-hidden="true"
+                      style={{
+                        ...tabIndicator.indicatorStyle,
+                        borderColor: editorScheme.border,
+                        backgroundColor: editorScheme.activeTabBg,
+                      }}
+                      className="treks-shuttle-thumb pointer-events-none absolute top-0 left-0 rounded-md"
+                    />
+                  )}
+                  {enabledWebTabs.map((tab) => {
+                    const isActive = effectiveTab === tab.id;
+                    const count = lineCounts[tab.id];
+                    const tabIssues = diagnosticsByTab[tab.id];
+                    const hasError = tabIssues.some((item) => item.severity === 'error');
+                    const langAccentClass =
+                      tab.id === 'html'
+                        ? editorScheme.isDark
+                          ? 'text-orange-400'
+                          : 'text-orange-600'
+                        : tab.id === 'css'
+                        ? editorScheme.isDark
+                          ? 'text-sky-400'
+                          : 'text-sky-600'
+                        : tab.id === 'js'
+                        ? editorScheme.isDark
                           ? 'text-amber-400'
                           : 'text-amber-600'
-                      }`}
-                    >
-                      !{tabIssues.length}
-                    </span>
-                  ) : (
-                    count > 0 && (
-                      <span
-                        style={{color: editorScheme.gutterText}}
-                        className="hidden @[600px]:inline font-mono text-[11px] tabular-nums"
+                        : tab.id === 'ts'
+                        ? editorScheme.isDark
+                          ? 'text-blue-400'
+                          : 'text-blue-600'
+                        : editorScheme.isDark
+                        ? 'text-cyan-400'
+                        : 'text-cyan-600';
+                    const langBadgeText =
+                      tab.id === 'html'
+                        ? '<>'
+                        : tab.id === 'css'
+                        ? '#'
+                        : tab.id === 'js'
+                        ? '()'
+                        : tab.id === 'ts'
+                        ? 'TS'
+                        : '⚛';
+                    return (
+                      <div
+                        key={tab.id}
+                        data-editor-tab={tab.id}
+                        ref={tabIndicator.registerItem(tab.id)}
+                        data-shuttle-active={isActive ? 'true' : undefined}
+                        style={
+                          isActive && !tabIndicator.hasIndicator
+                            ? {
+                                backgroundColor: editorScheme.activeTabBg,
+                                color: editorScheme.activeTabText,
+                                borderColor: editorScheme.border,
+                              }
+                            : {
+                                color: isActive ? editorScheme.activeTabText : editorScheme.mutedText,
+                                borderColor: 'transparent',
+                              }
+                        }
+                        className="group/tab treks-shuttle-item anim-chip-in relative z-10 inline-flex items-center rounded-md whitespace-nowrap shrink-0 border"
                       >
-                        {count}
-                      </span>
-                    )
+                        <MagneticButton
+                          role="tab"
+                          aria-selected={isActive}
+                          showGlassSheen={false}
+                          data-shuttle-active={isActive ? 'true' : undefined}
+                          onClick={() => onTabChange(tab.id)}
+                          className={`treks-no-neon treks-shuttle-item py-1.5 text-xs font-medium cursor-pointer flex items-center gap-1.5 ${
+                            enabledWebTabs.length > 1 && !isLocked ? 'pl-3 pr-1.5' : 'px-3'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`font-mono text-[10px] font-bold ${langAccentClass}`}
+                          >
+                            {langBadgeText}
+                          </span>
+                          {tab.shortLabel ? (
+                            <>
+                              <span className="@[480px]:hidden">{tab.shortLabel}</span>
+                              <span className="hidden @[480px]:inline">{tab.label}</span>
+                            </>
+                          ) : (
+                            <span>{tab.label}</span>
+                          )}
+                          {tabIssues.length > 0 ? (
+                            <span
+                              className={`font-mono text-[11px] tabular-nums font-semibold ${
+                                hasError
+                                  ? editorScheme.isDark
+                                    ? 'text-red-400'
+                                    : 'text-red-600'
+                                  : editorScheme.isDark
+                                  ? 'text-amber-400'
+                                  : 'text-amber-600'
+                              }`}
+                            >
+                              !{tabIssues.length}
+                            </span>
+                          ) : (
+                            count > 0 && (
+                              <span
+                                style={{color: editorScheme.gutterText}}
+                                className="hidden @[600px]:inline font-mono text-[11px] tabular-nums"
+                              >
+                                {count}
+                              </span>
+                            )
+                          )}
+                        </MagneticButton>
+
+                        {enabledWebTabs.length > 1 && !isLocked && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveWebTab(tab.id);
+                            }}
+                            data-tooltip={`Ocultar ${tab.label}`}
+                            aria-label={`Remover ${tab.label} deste projeto`}
+                            className={`treks-no-neon mr-1.5 w-[18px] h-[18px] rounded-[4px] inline-flex items-center justify-center shrink-0 transition-all duration-150 hover:scale-110 active:scale-90 cursor-pointer ${
+                              isActive
+                                ? 'opacity-70 hover:opacity-100'
+                                : 'opacity-45 group-hover/tab:opacity-90 hover:opacity-100'
+                            } ${
+                              editorScheme.isDark
+                                ? 'group-hover/tab:bg-white/10 hover:!bg-red-500/20 hover:text-red-400'
+                                : 'group-hover/tab:bg-black/[0.06] hover:!bg-red-500/15 hover:text-red-600'
+                            }`}
+                          >
+                            <X className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {removedWebTabs.length > 0 && !isLocked && (
+                    <div className="flex flex-nowrap items-center gap-1 pl-0.5 shrink-0">
+                      {removedWebTabs.map((tab) => (
+                        <MagneticButton
+                          key={tab.id}
+                          onClick={() => onRestoreWebTab(tab.id)}
+                          aria-label={`Adicionar ${tab.label} ao projeto`}
+                          style={{
+                            borderColor: editorScheme.border,
+                            color: editorScheme.mutedText,
+                          }}
+                          className={`anim-chip-in inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-dashed transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                            editorScheme.isDark ? 'hover:bg-white/5 hover:text-white' : 'hover:bg-black/5 hover:text-neutral-900'
+                          }`}
+                        >
+                          <Plus className="w-3 h-3" aria-hidden="true" />
+                          <span>{tab.shortLabel ?? tab.label}</span>
+                        </MagneticButton>
+                      ))}
+                    </div>
                   )}
-                </button>
+                </div>
+              </MagneticCluster>
+            </div>
+          </div>
 
-                {enabledWebTabs.length > 1 && !isLocked && (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveWebTab(tab.id)}
-                    data-tooltip={`Apagar aba ${tab.label} deste projeto`}
-                    aria-label={`Apagar ${tab.label} deste projeto`}
-                    className={`mr-1 p-0.5 rounded transition-all duration-150 active:scale-90 cursor-pointer ${
-                      editorScheme.isDark
-                        ? 'hover:text-red-400 hover:bg-white/10'
-                        : 'hover:text-red-600 hover:bg-black/5'
-                    }`}
-                  >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-
-          {removedWebTabs.length > 0 && !isLocked && (
-            <div className="flex items-center gap-1 pl-0.5 shrink-0">
-              {removedWebTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onRestoreWebTab(tab.id)}
-                  data-tooltip={`Adicionar aba ${tab.label} de volta ao projeto`}
-                  aria-label={`Trazer ${tab.label} de volta ao projeto`}
-                  style={{
-                    borderColor: editorScheme.border,
-                    color: editorScheme.mutedText,
-                  }}
-                  className={`anim-chip-in inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-dashed transition-all duration-150 active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer ${
-                    editorScheme.isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'
-                  }`}
-                >
-                  <Plus className="w-3 h-3" aria-hidden="true" />
-                  <span>{tab.shortLabel ?? tab.label}</span>
-                </button>
-              ))}
+          {canScrollToolbarRight && (
+            <div
+              style={{
+                background: `linear-gradient(to left, ${editorScheme.chromeBg} 68%, transparent)`,
+              }}
+              className="absolute inset-y-0 right-0 z-20 flex items-center pl-3 pointer-events-none"
+            >
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => scrollToolbarBy(200)}
+                data-tooltip="Mais abas"
+                aria-label="Rolar abas para a direita"
+                style={{
+                  backgroundColor: editorScheme.activeTabBg,
+                  borderColor: editorScheme.border,
+                  color: editorScheme.activeTabText,
+                }}
+                className="pointer-events-auto h-7 w-7 rounded-md border shadow-xs inline-flex items-center justify-center transition-transform duration-150 active:scale-90 cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-1 max-w-full min-w-0">
+        <MagneticCluster
+          distance={84}
+          maxScale={1.07}
+          lift={2}
+          className="flex flex-wrap items-center justify-end gap-1 max-w-full min-w-0 overflow-visible"
+        >
           {onToggleLock && (
-            <button
-              type="button"
+            <MagneticButton
               onClick={onToggleLock}
+              activeIndicator={isLocked}
               aria-pressed={isLocked}
-              data-tooltip={
-                isLocked
-                  ? `Abrir cadeado do código (${formatShortcutText(shortcuts.toggleLock)})`
-                  : `Trancar código com cadeado (${formatShortcutText(shortcuts.toggleLock)})`
-              }
+              data-tooltip={`${isLocked ? 'Destrancar código' : 'Trancar código'} (${formatShortcutText(shortcuts.toggleLock)})`}
               aria-label={isLocked ? 'Abrir cadeado do código' : 'Trancar código com cadeado'}
               style={
                 isLocked
@@ -1196,7 +1684,7 @@ export function CodeEditor({
                     }
                   : {color: editorScheme.mutedText}
               }
-              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 isLocked
                   ? ''
                   : editorScheme.isDark
@@ -1215,18 +1703,17 @@ export function CodeEditor({
                   <span className="hidden @[780px]:inline">Trancar</span>
                 </>
               )}
-            </button>
+            </MagneticButton>
           )}
 
           {onFormatCode && (
-            <button
-              type="button"
+            <MagneticButton
               onClick={onFormatCode}
               disabled={!currentCode.trim() || isLocked}
-              data-tooltip={`Auto-formatar código (${formatShortcutText(shortcuts.formatCode)})`}
+              data-tooltip={`Formatar (${formatShortcutText(shortcuts.formatCode)})`}
               aria-label={`Auto-formatar código (${formatShortcutText(shortcuts.formatCode)})`}
               style={{color: editorScheme.mutedText}}
-              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 editorScheme.isDark
                   ? 'hover:bg-white/10 hover:text-white'
                   : 'hover:bg-black/5 hover:text-neutral-900'
@@ -1234,15 +1721,14 @@ export function CodeEditor({
             >
               <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden @[780px]:inline">Formatar</span>
-            </button>
+            </MagneticButton>
           )}
 
           {onSplitHtmlCode && webTabs.includes('html') && (
-            <button
-              type="button"
+            <MagneticButton
               onClick={onSplitHtmlCode}
               disabled={!html.trim() || isLocked}
-              data-tooltip={`Separar código único em HTML, CSS e JS (${formatShortcutText(shortcuts.splitHtml)})`}
+              data-tooltip={`Separar código (${formatShortcutText(shortcuts.splitHtml)})`}
               aria-label="Separar código único em HTML, CSS e JS"
               style={
                 canSplitHtml && html.trim() && !isLocked
@@ -1254,7 +1740,7 @@ export function CodeEditor({
                     }
                   : {color: editorScheme.mutedText}
               }
-              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 canSplitHtml && html.trim() && !isLocked
                   ? editorScheme.isDark
                     ? 'hover:bg-sky-400/20'
@@ -1266,13 +1752,13 @@ export function CodeEditor({
             >
               <Split className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden @[780px]:inline">Separar</span>
-            </button>
+            </MagneticButton>
           )}
 
-          <button
-            type="button"
+          <MagneticButton
             onClick={() => (isSearchOpen ? closeSearchBar() : openSearchBar(false))}
-            data-tooltip={`Buscar no código (${formatShortcutText(shortcuts.find)})`}
+            activeIndicator={isSearchOpen}
+            data-tooltip={`Buscar (${formatShortcutText(shortcuts.find)})`}
             aria-label="Buscar no código"
             aria-expanded={isSearchOpen}
             style={
@@ -1283,7 +1769,7 @@ export function CodeEditor({
                   }
                 : {color: editorScheme.mutedText}
             }
-            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
               isSearchOpen
                 ? ''
                 : editorScheme.isDark
@@ -1293,15 +1779,14 @@ export function CodeEditor({
           >
             <Search className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden @[780px]:inline">Buscar</span>
-          </button>
+          </MagneticButton>
 
-          <button
-            type="button"
+          <MagneticButton
             onClick={handleCopy}
-            data-tooltip={copied ? 'Código copiado' : `Copiar código ${effectiveTab.toUpperCase()}`}
+            data-tooltip={copied ? 'Copiado' : `Copiar ${effectiveTab.toUpperCase()}`}
             aria-label={copied ? 'Código copiado' : 'Copiar código'}
             style={{color: editorScheme.mutedText}}
-            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
               editorScheme.isDark
                 ? 'hover:bg-white/10 hover:text-white'
                 : 'hover:bg-black/5 hover:text-neutral-900'
@@ -1323,26 +1808,21 @@ export function CodeEditor({
                 <span className="hidden @[780px]:inline">Copiar</span>
               </>
             )}
-          </button>
+          </MagneticButton>
 
-          <button
-            type="button"
+          <MagneticButton
             onClick={() => {
               if (!isLocked) onChangeCode(effectiveTab, '');
             }}
             disabled={!currentCode || isLocked}
-            data-tooltip={
-              isLocked
-                ? 'Código trancado — abra o cadeado para limpar'
-                : 'Limpar código da aba atual'
-            }
+            data-tooltip={isLocked ? 'Código trancado' : `Limpar ${effectiveTab.toUpperCase()}`}
             aria-label={
               isLocked
                 ? 'Código trancado — abra o cadeado para limpar'
                 : 'Limpar código da aba atual'
             }
             style={{color: editorScheme.mutedText}}
-            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[780px]:h-auto @[780px]:w-auto @[780px]:px-2.5 @[780px]:py-1 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
               editorScheme.isDark
                 ? 'hover:text-red-400 hover:bg-white/10'
                 : 'hover:text-red-600 hover:bg-black/5'
@@ -1350,7 +1830,7 @@ export function CodeEditor({
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden @[780px]:inline">Limpar</span>
-          </button>
+          </MagneticButton>
 
           {isFocusMode && onExitFocusMode && (
             <>
@@ -1360,24 +1840,22 @@ export function CodeEditor({
                 className="h-4 w-px mx-0.5 shrink-0"
               />
 
-              <button
-                type="button"
+              <MagneticButton
                 onClick={onExitFocusMode}
-                data-tooltip={`Sair do modo foco (${formatShortcutText(shortcuts.toggleFullscreen)} ou Esc)`}
-                aria-label="Sair do modo foco"
-                style={{color: editorScheme.mutedText}}
-                className={`inline-flex items-center justify-center gap-1.5 h-8 w-8 @[860px]:h-auto @[860px]:w-auto @[860px]:px-2.5 @[860px]:py-1 text-xs font-medium rounded-md transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
+                data-tooltip={`Sair da tela cheia (${formatShortcutText(shortcuts.toggleFullscreen)} ou Esc)`}
+                aria-label="Sair da tela cheia"
+                className={`inline-flex items-center justify-center gap-1.5 h-8 px-2.5 text-xs font-semibold rounded-lg shadow-sm transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                   editorScheme.isDark
-                    ? 'hover:bg-white/10 hover:text-white'
-                    : 'hover:bg-black/5 hover:text-neutral-900'
+                    ? 'bg-white text-neutral-950 hover:bg-neutral-200 ring-1 ring-white/25'
+                    : 'bg-neutral-900 text-white hover:bg-neutral-800 ring-1 ring-neutral-900/15'
                 }`}
               >
-                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden @[860px]:inline">Sair do foco</span>
-              </button>
+                <Minimize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden @[640px]:inline">Sair</span>
+              </MagneticButton>
             </>
           )}
-        </div>
+        </MagneticCluster>
       </div>
 
       {isLocked && (
@@ -1402,7 +1880,6 @@ export function CodeEditor({
             <button
               type="button"
               onClick={onToggleLock}
-              data-tooltip="Destrancar código para voltar a editar"
               className={`shrink-0 px-2 py-0.5 rounded font-semibold underline cursor-pointer transition-opacity hover:opacity-80 whitespace-nowrap ${
                 editorScheme.isDark ? 'text-amber-300' : 'text-amber-900'
               }`}
@@ -1422,20 +1899,16 @@ export function CodeEditor({
             borderColor: editorScheme.border,
             color: editorScheme.mutedText,
           }}
-          className="anim-slide-down shrink-0 px-3 sm:px-4 py-2 border-b space-y-2"
+          className="anim-slide-down shrink-0 px-3 sm:px-4 py-2 border-b space-y-1.5"
         >
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={() => setShowReplace((prev) => !prev)}
-              data-tooltip={
-                showReplace
-                  ? 'Ocultar substituição'
-                  : `Mostrar substituição (${formatShortcutText(shortcuts.replace)})`
-              }
+              data-tooltip={`Substituir (${formatShortcutText(shortcuts.replace)})`}
               aria-label={showReplace ? 'Ocultar substituição' : 'Mostrar substituição'}
               style={{color: editorScheme.mutedText}}
-              className={`min-h-8 min-w-8 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+              className={`h-8 w-7 inline-flex items-center justify-center rounded-md transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
                 editorScheme.isDark
                   ? 'hover:text-white hover:bg-white/10'
                   : 'hover:text-neutral-900 hover:bg-black/5'
@@ -1449,7 +1922,28 @@ export function CodeEditor({
               />
             </button>
 
-            <div className="relative flex-1 min-w-0 flex items-center">
+            <div
+              style={{
+                backgroundColor: editorScheme.bg,
+                borderColor:
+                  searchQuery && searchMatches.length === 0
+                    ? editorScheme.isDark
+                      ? 'rgba(248, 113, 113, 0.55)'
+                      : 'rgba(220, 38, 38, 0.45)'
+                    : editorScheme.border,
+                color: editorScheme.text,
+              }}
+              className={`flex-1 min-w-0 h-8 flex items-center gap-1.5 pl-2.5 pr-1 rounded-lg border transition-colors ${
+                editorScheme.isDark
+                  ? 'focus-within:ring-2 focus-within:ring-sky-400/25'
+                  : 'focus-within:ring-2 focus-within:ring-blue-500/20'
+              }`}
+            >
+              <Search
+                style={{color: editorScheme.mutedText}}
+                className="w-3.5 h-3.5 shrink-0 pointer-events-none"
+                aria-hidden="true"
+              />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -1470,15 +1964,32 @@ export function CodeEditor({
                   }
                 }}
                 placeholder="Buscar no código..."
-                data-tooltip="Texto para buscar"
                 aria-label="Texto para buscar"
-                style={{
-                  backgroundColor: editorScheme.bg,
-                  borderColor: editorScheme.border,
-                  color: editorScheme.text,
-                }}
-                className="w-full min-w-0 pl-2.5 pr-8 py-1.5 sm:py-1 text-xs font-mono border rounded-md focus:outline-none"
+                style={{color: editorScheme.text}}
+                className="flex-1 min-w-0 h-full bg-transparent text-xs font-mono focus:outline-none placeholder:opacity-55"
               />
+
+              {searchQuery.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveMatchIndex(0);
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Limpar busca"
+                  data-tooltip="Limpar"
+                  style={{color: editorScheme.mutedText}}
+                  className={`treks-no-neon h-5 w-5 inline-flex items-center justify-center rounded transition-colors shrink-0 cursor-pointer ${
+                    editorScheme.isDark
+                      ? 'hover:text-white hover:bg-white/10'
+                      : 'hover:text-neutral-900 hover:bg-black/5'
+                  }`}
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -1486,7 +1997,7 @@ export function CodeEditor({
                   setActiveMatchIndex(0);
                 }}
                 aria-pressed={matchCase}
-                data-tooltip="Diferenciar maiúsculas de minúsculas"
+                data-tooltip="Maiúsculas/minúsculas"
                 aria-label="Diferenciar maiúsculas de minúsculas"
                 style={
                   matchCase
@@ -1496,110 +2007,132 @@ export function CodeEditor({
                       }
                     : {color: editorScheme.mutedText}
                 }
-                className="absolute right-1 min-h-6 min-w-6 sm:min-h-0 sm:min-w-0 px-1 py-0.5 text-[10px] font-mono font-semibold rounded transition-colors cursor-pointer"
+                className={`treks-no-neon h-6 min-w-6 px-1.5 text-[11px] font-mono font-semibold rounded-md transition-colors shrink-0 cursor-pointer ${
+                  matchCase
+                    ? ''
+                    : editorScheme.isDark
+                    ? 'hover:text-white hover:bg-white/10'
+                    : 'hover:text-neutral-900 hover:bg-black/5'
+                }`}
               >
-                Aa
+                <span aria-hidden="true">Aa</span>
               </button>
             </div>
 
             <span
-              style={{color: editorScheme.mutedText}}
-              className="text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 min-w-[3.2rem] text-center"
+              style={{
+                color:
+                  searchQuery && searchMatches.length === 0
+                    ? editorScheme.isDark
+                      ? '#f87171'
+                      : '#dc2626'
+                    : editorScheme.mutedText,
+              }}
+              className="text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 min-w-[3.4rem] text-center px-0.5"
             >
               {!searchQuery
-                ? '0'
+                ? '—'
                 : searchMatches.length === 0
                 ? '0 de 0'
                 : `${safeActiveMatchIndex + 1} de ${searchMatches.length}`}
             </span>
 
-            <button
-              type="button"
-              onClick={() => goToMatch(-1)}
-              disabled={searchMatches.length === 0}
-              data-tooltip="Resultado anterior (Shift + Enter)"
-              aria-label="Resultado anterior"
-              style={{color: editorScheme.mutedText}}
-              className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 disabled:opacity-35 disabled:pointer-events-none rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
-                editorScheme.isDark
-                  ? 'hover:text-white hover:bg-white/10'
-                  : 'hover:text-neutral-900 hover:bg-black/5'
-              }`}
-            >
-              <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => goToMatch(-1)}
+                disabled={searchMatches.length === 0}
+                data-tooltip="Anterior (Shift + Enter)"
+                aria-label="Resultado anterior"
+                style={{color: editorScheme.mutedText}}
+                className={`h-8 w-8 inline-flex items-center justify-center disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+                  editorScheme.isDark
+                    ? 'hover:text-white hover:bg-white/10'
+                    : 'hover:text-neutral-900 hover:bg-black/5'
+                }`}
+              >
+                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => goToMatch(1)}
-              disabled={searchMatches.length === 0}
-              data-tooltip="Próximo resultado (Enter)"
-              aria-label="Próximo resultado"
-              style={{color: editorScheme.mutedText}}
-              className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 disabled:opacity-35 disabled:pointer-events-none rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
-                editorScheme.isDark
-                  ? 'hover:text-white hover:bg-white/10'
-                  : 'hover:text-neutral-900 hover:bg-black/5'
-              }`}
-            >
-              <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                onClick={() => goToMatch(1)}
+                disabled={searchMatches.length === 0}
+                data-tooltip="Próximo (Enter)"
+                aria-label="Próximo resultado"
+                style={{color: editorScheme.mutedText}}
+                className={`h-8 w-8 inline-flex items-center justify-center disabled:opacity-35 disabled:pointer-events-none rounded-md transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+                  editorScheme.isDark
+                    ? 'hover:text-white hover:bg-white/10'
+                    : 'hover:text-neutral-900 hover:bg-black/5'
+                }`}
+              >
+                <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
 
-            <button
-              type="button"
-              onClick={closeSearchBar}
-              data-tooltip="Fechar busca (Esc)"
-              aria-label="Fechar busca"
-              style={{color: editorScheme.mutedText}}
-              className={`min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-1 rounded transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
-                editorScheme.isDark
-                  ? 'hover:text-white hover:bg-white/10'
-                  : 'hover:text-neutral-900 hover:bg-black/5'
-              }`}
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                onClick={closeSearchBar}
+                data-tooltip="Fechar (Esc)"
+                aria-label="Fechar busca"
+                style={{color: editorScheme.mutedText}}
+                className={`h-8 w-8 inline-flex items-center justify-center rounded-md transition-all duration-150 active:scale-90 shrink-0 cursor-pointer ${
+                  editorScheme.isDark
+                    ? 'hover:text-white hover:bg-white/10'
+                    : 'hover:text-neutral-900 hover:bg-black/5'
+                }`}
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {showReplace && (
-            <div className="anim-collapse-in flex flex-col sm:flex-row sm:items-center gap-1.5 sm:pl-6 min-w-0">
-              <input
-                type="text"
-                value={replaceQuery}
-                onChange={(e) => setReplaceQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleReplaceCurrent();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.nativeEvent.stopPropagation();
-                    closeSearchBar();
-                  }
-                }}
-                placeholder="Substituir por..."
-                data-tooltip="Texto de substituição"
-                aria-label="Texto para substituir"
+            <div className="anim-collapse-in flex flex-col sm:flex-row sm:items-center gap-1.5 pl-[34px] min-w-0">
+              <div
                 style={{
                   backgroundColor: editorScheme.bg,
                   borderColor: editorScheme.border,
                   color: editorScheme.text,
                 }}
-                className="flex-1 min-w-0 h-10 sm:h-auto px-2.5 py-1.5 sm:py-1 text-xs font-mono border rounded-md focus:outline-none"
-              />
+                className={`flex-1 min-w-0 h-8 flex items-center px-2.5 rounded-lg border transition-colors ${
+                  editorScheme.isDark
+                    ? 'focus-within:ring-2 focus-within:ring-sky-400/25'
+                    : 'focus-within:ring-2 focus-within:ring-blue-500/20'
+                }`}
+              >
+                <input
+                  type="text"
+                  value={replaceQuery}
+                  onChange={(e) => setReplaceQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleReplaceCurrent();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.nativeEvent.stopPropagation();
+                      closeSearchBar();
+                    }
+                  }}
+                  placeholder="Substituir por..."
+                  aria-label="Texto para substituir"
+                  style={{color: editorScheme.text}}
+                  className="w-full h-full bg-transparent text-xs font-mono focus:outline-none placeholder:opacity-55"
+                />
+              </div>
               <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleReplaceCurrent}
                   disabled={isLocked || searchMatches.length === 0}
-                  data-tooltip="Substituir ocorrência atual"
                   style={{
                     backgroundColor: editorScheme.bg,
                     borderColor: editorScheme.border,
                     color: editorScheme.text,
                   }}
-                  className="h-10 sm:h-auto px-2.5 py-1 text-xs font-medium rounded-md border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer text-center"
+                  className="h-8 px-3 text-xs font-medium rounded-lg border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer text-center"
                 >
                   Substituir
                 </button>
@@ -1607,13 +2140,12 @@ export function CodeEditor({
                   type="button"
                   onClick={handleReplaceAll}
                   disabled={isLocked || searchMatches.length === 0}
-                  data-tooltip="Substituir todas as ocorrências"
                   style={{
                     backgroundColor: editorScheme.bg,
                     borderColor: editorScheme.border,
                     color: editorScheme.text,
                   }}
-                  className="h-10 sm:h-auto px-2.5 py-1 text-xs font-medium rounded-md border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer text-center"
+                  className="h-8 px-3 text-xs font-medium rounded-lg border hover:opacity-85 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer text-center"
                 >
                   Todas
                 </button>
@@ -1627,11 +2159,7 @@ export function CodeEditor({
         {waterSweepClass && (
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20 ${waterSweepClass} ${
-              editorScheme.isDark
-                ? 'bg-gradient-to-r from-transparent via-sky-300/12 to-transparent'
-                : 'bg-gradient-to-r from-transparent via-sky-500/12 to-transparent'
-            }`}
+            className={`pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20 ${waterSweepClass} treks-liquid-wave`}
           />
         )}
         <div
@@ -1672,11 +2200,7 @@ export function CodeEditor({
                     type="button"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => openColorPickerForLine(lineColors!, e)}
-                    data-tooltip={
-                      firstColor.isPending
-                        ? `Escolher cor para a linha ${lineNum}`
-                        : `Mudar cor da linha ${lineNum}`
-                    }
+                    data-tooltip={`Cor · Linha ${lineNum}`}
                     aria-label={
                       firstColor.isPending
                         ? `Escolher cor para a linha ${lineNum}`
@@ -1792,9 +2316,9 @@ export function CodeEditor({
           <textarea
             ref={textareaRef}
             value={currentCode}
-            readOnly={isLocked}
+            readOnly={isLocked || isAiWritingCode}
             onChange={(e) => {
-              if (isLocked) return;
+              if (isLocked || isAiWritingCode) return;
               if (typingSoundEnabled && !soundPlayedInKeyDownRef.current) {
                 playKeystrokeSound(typingSoundVolume);
               }
@@ -1825,13 +2349,277 @@ export function CodeEditor({
             }
             style={
               {
-                caretColor: isLocked ? 'transparent' : editorScheme.caret,
+                caretColor: isLocked || isAiWritingCode ? 'transparent' : editorScheme.caret,
                 '--treks-editor-selection': editorScheme.selectionBg,
                 '--treks-editor-placeholder': editorScheme.mutedText,
               } as React.CSSProperties
             }
             className="treks-code-input relative z-10 w-full h-full resize-none py-4 px-3 sm:px-4 bg-transparent font-mono text-[13.5px] leading-[22px] text-transparent focus:outline-none overflow-auto whitespace-pre"
           />
+
+          {isAiWorking && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-label={
+                isAiWritingCode
+                  ? 'Treks AI escrevendo código'
+                  : 'Treks AI analisando código'
+              }
+              style={
+                isAiWritingCode
+                  ? {backgroundColor: editorScheme.bg}
+                  : undefined
+              }
+              className={
+                isAiWritingCode
+                  ? 'absolute inset-0 z-20 flex flex-col overflow-hidden'
+                  : 'pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col'
+              }
+            >
+              <div className="relative h-0.5 w-full overflow-hidden bg-black/5 dark:bg-white/10 shrink-0">
+                <div className="treks-code-sweep h-full w-1/2 bg-blue-600 dark:bg-sky-400" />
+              </div>
+
+              {isAiWritingCode ? (
+                hasStreamedCode ? (
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <div
+                      style={{
+                        backgroundColor: editorScheme.chromeBg,
+                        borderColor: editorScheme.border,
+                      }}
+                      className="shrink-0 px-3 sm:px-4 py-2 border-b flex items-center justify-between gap-3 flex-wrap"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Sparkles
+                          className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 animate-pulse shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span
+                          style={{color: editorScheme.text}}
+                          className="text-xs font-medium truncate"
+                        >
+                          {aiStepLabel ||
+                            `Construindo ${activeStreamTab.toUpperCase()} em tempo real`}
+                        </span>
+                        {streamAvailableTabs.length > 1 && (
+                          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono">
+                            {streamAvailableTabs.map((tab) => (
+                              <span
+                                key={tab}
+                                style={{
+                                  color:
+                                    tab === activeStreamTab
+                                      ? editorScheme.isDark
+                                        ? '#38bdf8'
+                                        : '#2563eb'
+                                      : editorScheme.mutedText,
+                                }}
+                                className={
+                                  tab === activeStreamTab ? 'font-semibold' : 'opacity-70'
+                                }
+                              >
+                                {tab.toUpperCase()}
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2.5 shrink-0 font-mono text-xs tabular-nums">
+                        <span style={{color: editorScheme.mutedText}}>
+                          {streamLineCount} {streamLineCount === 1 ? 'linha' : 'linhas'}
+                        </span>
+                        <span
+                          className={`font-semibold ${
+                            editorScheme.isDark ? 'text-sky-300' : 'text-blue-700'
+                          }`}
+                        >
+                          {formatAiDuration(aiElapsedMs)}
+                        </span>
+                        {onStopAi && (
+                          <button
+                            type="button"
+                            onClick={onStopAi}
+                            aria-label="Parar atividade da IA"
+                            className="font-sans inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors cursor-pointer"
+                          >
+                            <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                            <span>Parar</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      ref={streamScrollRef}
+                      className="flex-1 min-h-0 overflow-auto flex"
+                    >
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          backgroundColor: editorScheme.gutterBg,
+                          color: editorScheme.gutterText,
+                          borderColor: editorScheme.border,
+                        }}
+                        className="w-11 sm:w-12 shrink-0 py-4 pr-2.5 text-right font-mono text-xs leading-[22px] border-r select-none self-start min-h-full"
+                      >
+                        {Array.from({length: streamLineCount}, (_, idx) => (
+                          <div key={idx} className="h-[22px]">
+                            {idx + 1}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div
+                        style={{color: editorScheme.text}}
+                        className="flex-1 min-w-0 py-4 px-3 sm:px-4 font-mono text-[13.5px] leading-[22px] whitespace-pre"
+                      >
+                        {streamSegments.map((seg, idx) =>
+                          seg.tokenType ? (
+                            <span
+                              key={idx}
+                              style={{color: editorScheme.tokens[seg.tokenType]}}
+                            >
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                          )
+                        )}
+                        <span
+                          aria-hidden="true"
+                          style={{backgroundColor: editorScheme.caret}}
+                          className="inline-block w-[2px] h-[16px] align-middle ml-0.5 animate-pulse"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 min-h-0 px-3 sm:px-4 py-4 flex flex-col gap-4 overflow-hidden select-none">
+                    <div
+                      style={{
+                        backgroundColor: editorScheme.chromeBg,
+                        borderColor: editorScheme.border,
+                      }}
+                      className="inline-flex items-center justify-between gap-3 px-3 py-2 rounded-lg border max-w-lg"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Sparkles
+                          className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 animate-pulse shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span
+                          style={{color: editorScheme.text}}
+                          className="text-xs font-medium truncate"
+                        >
+                          {aiStepLabel ||
+                            `Treks AI preparando código em ${effectiveTab.toUpperCase()}...`}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums ${
+                            editorScheme.isDark ? 'text-sky-300' : 'text-blue-700'
+                          }`}
+                        >
+                          {formatAiDuration(aiElapsedMs)}
+                        </span>
+                        {onStopAi && (
+                          <button
+                            type="button"
+                            onClick={onStopAi}
+                            aria-label="Parar atividade da IA"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors cursor-pointer"
+                          >
+                            <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                            <span>Parar</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 max-w-2xl" aria-hidden="true">
+                      {[
+                        {indent: 0, width: '36%', delay: '0ms', accent: true},
+                        {indent: 20, width: '62%', delay: '120ms', accent: false},
+                        {indent: 20, width: '78%', delay: '240ms', accent: false},
+                        {indent: 40, width: '54%', delay: '360ms', accent: true},
+                        {indent: 40, width: '68%', delay: '480ms', accent: false},
+                        {indent: 20, width: '44%', delay: '600ms', accent: false},
+                        {indent: 0, width: '28%', delay: '720ms', accent: false},
+                        {indent: 0, width: '48%', delay: '840ms', accent: true},
+                        {indent: 20, width: '72%', delay: '960ms', accent: false},
+                        {indent: 20, width: '58%', delay: '1080ms', accent: false},
+                      ].map((line, idx) => (
+                        <div
+                          key={idx}
+                          style={{paddingLeft: `${line.indent}px`}}
+                          className="h-[14px] flex items-center"
+                        >
+                          <div
+                            style={{
+                              width: line.width,
+                              animationDelay: line.delay,
+                            }}
+                            className={`treks-code-skeleton-line h-2.5 rounded-sm ${
+                              line.accent
+                                ? editorScheme.isDark
+                                  ? 'bg-sky-400/25'
+                                  : 'bg-blue-600/20'
+                                : editorScheme.isDark
+                                ? 'bg-white/10'
+                                : 'bg-neutral-900/10'
+                            }`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="px-3 sm:px-4 pt-2.5 flex justify-end">
+                  <div
+                    style={{
+                      backgroundColor: editorScheme.chromeBg,
+                      borderColor: editorScheme.border,
+                    }}
+                    className="pointer-events-auto inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border shadow-xs max-w-full"
+                  >
+                    <Sparkles
+                      className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 animate-pulse shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span
+                      style={{color: editorScheme.text}}
+                      className="text-xs font-medium truncate"
+                    >
+                      {aiStepLabel || 'Treks AI analisando...'}
+                    </span>
+                    <span
+                      className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                        editorScheme.isDark ? 'text-sky-300' : 'text-blue-700'
+                      }`}
+                    >
+                      {formatAiDuration(aiElapsedMs)}
+                    </span>
+                    {onStopAi && (
+                      <button
+                        type="button"
+                        onClick={onStopAi}
+                        aria-label="Parar atividade da IA"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/50 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                        <span>Parar</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
         </div>
       </div>
@@ -1867,7 +2655,7 @@ export function CodeEditor({
                   <button
                     type="button"
                     onClick={() => onTabChange(firstPanelDiagnostic.tab)}
-                    data-tooltip={`Ir para a aba ${firstPanelDiagnostic.tab.toUpperCase()}`}
+                    data-tooltip={`Aba ${firstPanelDiagnostic.tab.toUpperCase()}`}
                     style={{color: editorScheme.text}}
                     className="font-medium underline cursor-pointer shrink-0"
                   >
@@ -1884,7 +2672,7 @@ export function CodeEditor({
                 key={item.id}
                 type="button"
                 onClick={() => jumpToLine(item.line)}
-                data-tooltip={`Ir para a linha ${item.line}`}
+                data-tooltip={`Linha ${item.line}`}
                 className={`w-full px-3 sm:px-4 py-2 text-left text-xs transition-colors flex items-start gap-2.5 cursor-pointer ${
                   editorScheme.isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'
                 }`}
@@ -1938,7 +2726,7 @@ export function CodeEditor({
           <button
             type="button"
             onClick={() => setShowDiagnostics((prev) => !prev)}
-            data-tooltip={showDiagnostics ? 'Ocultar avisos de código' : 'Mostrar avisos de código'}
+            data-tooltip="Diagnósticos"
             className={`inline-flex items-center gap-1.5 text-[11px] font-medium hover:underline transition-all duration-150 active:scale-[0.98] cursor-pointer truncate ${
               editorScheme.isDark ? 'text-amber-400' : 'text-amber-700'
             }`}

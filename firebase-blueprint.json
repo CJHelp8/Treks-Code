@@ -32,7 +32,7 @@
         },
         "initialEditorLayout": {
           "type": "string",
-          "enum": ["code-only", "split"],
+          "enum": ["code-only", "split", "triple"],
           "description": "Preferred editor layout when opening the application."
         },
         "createdAt": {
@@ -50,7 +50,7 @@
     },
     "CodeSnippet": {
       "title": "CodeSnippet",
-      "description": "Saved HTML, CSS, and JavaScript project owned by a specific user.",
+      "description": "Saved HTML, CSS, JavaScript, TypeScript, and React project owned by a specific user.",
       "type": "object",
       "properties": {
         "id": {
@@ -77,10 +77,10 @@
         "webTabs": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 3,
+          "maxItems": 5,
           "items": {
             "type": "string",
-            "enum": ["html", "css", "js"]
+            "enum": ["html", "css", "js", "ts", "react"]
           }
         },
         "html": {
@@ -94,6 +94,16 @@
           "maxLength": 200000
         },
         "js": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "ts": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "react": {
           "type": "string",
           "minLength": 0,
           "maxLength": 200000
@@ -123,6 +133,227 @@
         }
       },
       "required": ["id", "ownerId", "title", "html", "css", "js", "createdAt", "updatedAt"]
+    },
+    "LiveSession": {
+      "title": "LiveSession",
+      "description": "Real-time shared coding and preview session accessed via shareable link with granular permissions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "webTabs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "enum": ["html", "css", "js", "ts", "react"]
+          }
+        },
+        "html": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "css": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "js": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "ts": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "react": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "codingInPortuguese": {
+          "type": "boolean"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "canViewCode": {
+          "type": "boolean"
+        },
+        "canEditCode": {
+          "type": "boolean"
+        },
+        "canVisualEdit": {
+          "type": "boolean"
+        },
+        "canViewConsole": {
+          "type": "boolean"
+        },
+        "canExport": {
+          "type": "boolean"
+        },
+        "requireSignInToView": {
+          "type": "boolean"
+        },
+        "lastEditedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastEditedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "title",
+        "webTabs",
+        "html",
+        "css",
+        "js",
+        "ts",
+        "react",
+        "codingInPortuguese",
+        "isActive",
+        "canViewCode",
+        "canEditCode",
+        "canVisualEdit",
+        "canViewConsole",
+        "canExport",
+        "requireSignInToView",
+        "lastEditedByUid",
+        "lastEditedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveParticipant": {
+      "title": "LiveParticipant",
+      "description": "Active participant presence entry inside a real-time coding session.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "color": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "editor", "viewer"]
+        },
+        "activeTab": {
+          "type": "string",
+          "enum": ["html", "css", "js", "ts", "react"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "color", "role", "activeTab", "joinedAt", "lastSeenAt"]
+    },
+    "UserCredits": {
+      "title": "UserCredits",
+      "description": "Tracks the 500-credit limit and monotonic character-based credit consumption for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creditsLimit": {
+          "type": "integer",
+          "description": "Fixed maximum allowance of 500 credits per account."
+        },
+        "creditsUsed": {
+          "type": "integer",
+          "description": "Cumulative credits spent (1 credit per prompt character)."
+        },
+        "creditsRemaining": {
+          "type": "integer",
+          "description": "Remaining available credits (500 - creditsUsed)."
+        },
+        "lastPromptChars": {
+          "type": "integer",
+          "description": "Character length deducted by the most recent agent prompt."
+        },
+        "windowStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp marking the start of the current 24-hour credit cycle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "creditsLimit",
+        "creditsUsed",
+        "creditsRemaining",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -130,9 +361,21 @@
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile documents isolated per authenticated owner."
     },
+    "/users/{userId}/credits/{creditDocId}": {
+      "schema": { "$ref": "#/entities/UserCredits" },
+      "description": "Per-user 500-credit balance ledger enforcing monotonic character-based consumption."
+    },
     "/users/{userId}/snippets/{snippetId}": {
       "schema": { "$ref": "#/entities/CodeSnippet" },
       "description": "Private saved HTML, CSS, and JS snippets belonging to a single user."
+    },
+    "/liveSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LiveSession" },
+      "description": "Real-time shared coding sessions controlled by the owner with granular friend permissions."
+    },
+    "/liveSessions/{sessionId}/participants/{participantId}": {
+      "schema": { "$ref": "#/entities/LiveParticipant" },
+      "description": "Active participants connected to a live session."
     }
   }
 }

@@ -1,13 +1,16 @@
 import {useEffect, useRef, useState} from 'react';
 import {ChevronDown, Download, FileArchive, FileCode2} from 'lucide-react';
 import {useAnimatedPresence} from '../utils/useAnimatedPresence';
+import {MagneticButton} from './MagneticButtons';
 
 interface ExportMenuButtonProps {
+  exportShortcutLabel?: string;
   onExportHtml: () => void;
   onExportZip: () => void;
 }
 
 export function ExportMenuButton({
+  exportShortcutLabel,
   onExportHtml,
   onExportZip,
 }: ExportMenuButtonProps) {
@@ -40,14 +43,14 @@ export function ExportMenuButton({
 
   return (
     <div ref={containerRef} className="relative shrink-0">
-      <button
-        type="button"
+      <MagneticButton
         onClick={() => setIsOpen((prev) => !prev)}
+        activeIndicator={isOpen}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label="Opções para exportar e baixar projeto"
-        data-tooltip="Exportar projeto (.zip ou .html)"
-        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-500 dark:text-neutral-950 dark:hover:bg-emerald-400 transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-emerald-400"
+        aria-label="Exportar projeto"
+        data-tooltip={exportShortcutLabel ? `Exportar (${exportShortcutLabel})` : 'Exportar'}
+        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-500 dark:text-neutral-950 dark:hover:bg-emerald-400 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-emerald-400"
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Exportar</span>
@@ -57,7 +60,7 @@ export function ExportMenuButton({
           }`}
           aria-hidden="true"
         />
-      </button>
+      </MagneticButton>
 
       {menuPresence.shouldRender && (
         <div
@@ -67,7 +70,7 @@ export function ExportMenuButton({
             menuPresence.state === 'closing'
               ? 'anim-dropdown-out pointer-events-none'
               : 'anim-dropdown-in'
-          } origin-top-right absolute right-0 mt-2 w-64 max-w-[calc(100vw-24px)] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-lg p-1.5 z-40 space-y-1`}
+          } treks-glass-popover origin-top-right absolute right-0 mt-2 w-64 max-w-[calc(100vw-24px)] rounded-2xl border p-1.5 z-40 space-y-1`}
         >
           <button
             type="button"

@@ -963,9 +963,357 @@ export function formatHtml(raw: string): string {
   return lines.join('\n');
 }
 
+function countStructuralLineDelta(line: string, isReact: boolean): {leadingOutdent: number; netDelta: number} {
+  const trimmed = line.trim();
+  if (!trimmed) return {leadingOutdent: 0, netDelta: 0};
+
+  // Ignore pure single-line comments
+  if (trimmed.startsWith('//') || trimmed.startsWith('/*')) {
+    return {leadingOutdent: 0, netDelta: 0};
+  }
+
+  let leadingOutdent = 0;
+  let i = 0;
+  while (i < trimmed.length) {
+    const ch = trimmed[i];
+    if (ch === '}' || ch === ']' || ch === ')') {
+      leadingOutdent += 1;
+      i += 1;
+    } else if (isReact && trimmed.startsWith('</', i)) {
+      leadingOutdent += 1;
+      break;
+    } else {
+      break;
+    }
+  }
+
+  let delta = 0;
+  let quote: '"' | "'" | '`' | null = null;
+  for (let idx = 0; idx < trimmed.length; idx += 1) {
+    const ch = trimmed[idx];
+    const next = trimmed[idx + 1] ?? '';
+
+    if (quote) {
+      if (ch === '\\') {
+        idx += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '/' && next === '/') break;
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '{' || ch === '[' || ch === '(') {
+      delta += 1;
+    } else if (ch === '}' || ch === ']' || ch === ')') {
+      delta -= 1;
+    }
+  }
+
+  if (isReact) {
+    // Count standalone JSX opening/closing tags on lines starting with '<'
+    const noStrings = trimmed.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, '');
+    const selfClosingCount = (noStrings.match(/\/>/g) || []).length;
+    const closeTagCount = (noStrings.match(/<\/[A-Za-z_$][\w$.:-]*\s*>|<\s*\/\s*>/g) || []).length;
+    const openTagMatches =
+      noStrings.match(/(?:^|[\s(>])<(?:[A-Za-z_$][\w$.:-]*(?:\s[^>]*)?|)>?/g) || [];
+    let openTagCount = 0;
+    for (const m of openTagMatches) {
+      if (m.trim().startsWith('</')) continue;
+      if (m.endsWith('>')) openTagCount += 1;
+    }
+    delta += Math.max(0, openTagCount - selfClosingCount) - closeTagCount;
+  }
+
+  return {leadingOutdent, netDelta: delta};
+}
+
+function findMatchingBraceEnd(source: string, openIndex: number): number {
+  let depth = 0;
+  let quote: '"' | "'" | '`' | null = null;
+  for (let i = openIndex; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1] ?? '';
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (quote === '`' && ch === '$' && next === '{') {
+        depth += 1;
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      const nl = source.indexOf('\n', i + 2);
+      if (nl === -1) return -1;
+      i = nl;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      if (end === -1) return -1;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function shouldKeepInlineBraceGroup(inner: string): boolean {
+  if (inner.includes('\n')) return false;
+  const trimmed = inner.trim();
+  if (!trimmed) return true;
+  if (trimmed.includes(';')) return false;
+  if (/\breturn\b/.test(trimmed)) return false;
+  if (trimmed.includes('{') || trimmed.includes('}')) return false;
+  // Keep compact destructuring / JSX inline expressions / tiny object literals inline
+  if (trimmed.length <= 56 && !/<[A-Za-z>/]/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function expandCompactTsOrReact(source: string, isReact: boolean): string {
+  let out = '';
+  let parenDepth = 0;
+  let forParenDepths: number[] = [];
+  let inlineBraceDepths: number[] = [];
+  let braceDepth = 0;
+  let quote: '"' | "'" | '`' | null = null;
+  let templateExprDepths: number[] = [];
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1] ?? '';
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < source.length) {
+        out += source[i + 1];
+        i += 1;
+        continue;
+      }
+      if (quote === '`' && ch === '$' && next === '{') {
+        out += '{';
+        templateExprDepths.push(braceDepth);
+        braceDepth += 1;
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      const nl = source.indexOf('\n', i + 2);
+      const segment = nl === -1 ? source.slice(i) : source.slice(i, nl);
+      out += segment;
+      i = nl === -1 ? source.length - 1 : nl - 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      const segment = end === -1 ? source.slice(i) : source.slice(i, end + 2);
+      out += segment;
+      i = end === -1 ? source.length - 1 : end + 1;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+
+    if (ch === '(') {
+      const tail = out.trimEnd();
+      if (/\bfor\s*$/.test(tail)) {
+        forParenDepths.push(parenDepth + 1);
+      }
+      parenDepth += 1;
+      if (isReact && forParenDepths.length === 0) {
+        let k = i + 1;
+        while (k < source.length && (source[k] === ' ' || source[k] === '\t')) k += 1;
+        if (source[k] === '<' && source[k + 1] && /[A-Za-z/>]/.test(source[k + 1])) {
+          out += '(\n';
+          i = k - 1;
+          continue;
+        }
+      }
+      out += ch;
+      continue;
+    }
+
+    if (ch === ')') {
+      if (forParenDepths.length > 0 && forParenDepths[forParenDepths.length - 1] === parenDepth) {
+        forParenDepths.pop();
+      }
+      parenDepth = Math.max(0, parenDepth - 1);
+      out += ch;
+      continue;
+    }
+
+    if (ch === '{') {
+      braceDepth += 1;
+      const closeIdx = findMatchingBraceEnd(source, i);
+      const inner = closeIdx !== -1 ? source.slice(i + 1, closeIdx) : '';
+      if (closeIdx !== -1 && shouldKeepInlineBraceGroup(inner)) {
+        inlineBraceDepths.push(braceDepth);
+        out += ch;
+        continue;
+      }
+      out += '{\n';
+      while (i + 1 < source.length && (source[i + 1] === ' ' || source[i + 1] === '\t')) {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === '}') {
+      const wasInline =
+        inlineBraceDepths.length > 0 &&
+        inlineBraceDepths[inlineBraceDepths.length - 1] === braceDepth;
+      if (wasInline) {
+        inlineBraceDepths.pop();
+      }
+      braceDepth = Math.max(0, braceDepth - 1);
+
+      if (
+        templateExprDepths.length > 0 &&
+        templateExprDepths[templateExprDepths.length - 1] === braceDepth
+      ) {
+        templateExprDepths.pop();
+        quote = '`';
+        out += ch;
+        continue;
+      }
+
+      if (wasInline) {
+        out += ch;
+        continue;
+      }
+
+      if (!out.endsWith('\n')) {
+        out = out.trimEnd() + '\n';
+      }
+      out += '}';
+
+      // Peek next non-space char
+      let k = i + 1;
+      while (k < source.length && (source[k] === ' ' || source[k] === '\t')) k += 1;
+      const after = source[k] ?? '';
+      const rest = source.slice(k);
+      const chained =
+        after === ';' ||
+        after === ',' ||
+        after === ')' ||
+        after === '\n' ||
+        after === '' ||
+        /^(?:else|catch|finally|while)\b/.test(rest);
+      if (!chained) {
+        out += '\n';
+        i = k - 1;
+      }
+      continue;
+    }
+
+    if (ch === ';') {
+      out += ';';
+      const insideFor = forParenDepths.includes(parenDepth);
+      const insideInlineBrace = inlineBraceDepths.length > 0;
+      if (!insideFor && !insideInlineBrace) {
+        let k = i + 1;
+        while (k < source.length && (source[k] === ' ' || source[k] === '\t')) k += 1;
+        const after = source[k] ?? '';
+        const hasLineComment = source.startsWith('//', k) || source.startsWith('/*', k);
+        if (after && after !== '\n' && !hasLineComment) {
+          out += '\n';
+          i = k - 1;
+        }
+      }
+      continue;
+    }
+
+    // Separate adjacent JSX tags or parenthesized JSX closing e.g. </div>)
+    if (isReact && ch === '>') {
+      out += '>';
+      let k = i + 1;
+      while (k < source.length && (source[k] === ' ' || source[k] === '\t')) k += 1;
+      const beforeArrow = i > 0 && source[i - 1] === '=';
+      if (!beforeArrow) {
+        if (source[k] === '<' && source[k + 1] && /[A-Za-z/]/.test(source[k + 1])) {
+          out += '\n';
+          i = k - 1;
+        } else if (source[k] === ')') {
+          out += '\n';
+          i = k - 1;
+        }
+      }
+      continue;
+    }
+
+    out += ch;
+  }
+
+  return out;
+}
+
+export function formatTsOrReact(raw: string, isReact: boolean): string {
+  const normalized = raw.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return '';
+
+  const expanded = expandCompactTsOrReact(normalized, isReact);
+  const rawLines = expanded.split('\n');
+  const out: string[] = [];
+  let indentLevel = 0;
+  let blankStreak = 0;
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (out.length > 0 && blankStreak === 0) {
+        out.push('');
+        blankStreak = 1;
+      }
+      continue;
+    }
+    blankStreak = 0;
+    const {leadingOutdent, netDelta} = countStructuralLineDelta(trimmed, isReact);
+    const lineIndent = Math.max(0, indentLevel - leadingOutdent);
+    out.push(`${INDENT_UNIT.repeat(lineIndent)}${trimmed}`);
+    indentLevel = Math.max(0, indentLevel + netDelta);
+  }
+
+  while (out.length > 0 && out[out.length - 1] === '') out.pop();
+  return out.join('\n');
+}
+
 export function beautifyCode(code: string, tab: LanguageTab): string {
   if (!code.trim()) return code;
   if (tab === 'html') return formatHtml(code);
   if (tab === 'css') return formatCss(code);
+  if (tab === 'ts') return formatTsOrReact(code, false);
+  if (tab === 'react') return formatTsOrReact(code, true);
   return formatJs(code);
 }

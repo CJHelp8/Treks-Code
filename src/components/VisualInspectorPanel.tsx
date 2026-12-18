@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -21,8 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import {RgbaColor, parseColorToken} from '../utils/colors';
+import {useSlidingIndicator} from '../utils/useSlidingIndicator';
 import {VisualElementSnapshot, VisualStylePatch} from '../utils/visualEdit';
 import {ColorPalettePopover} from './ColorPalettePopover';
+import {SlidingSegmented} from './SlidingSegmented';
 
 interface VisualInspectorPanelProps {
   element: VisualElementSnapshot;
@@ -146,7 +148,7 @@ function ColorControlRow({
               right: rect.right,
             });
           }}
-          data-tooltip={`Abrir paleta: ${label.toLowerCase()}`}
+          data-tooltip={`Paleta · ${label.toLowerCase()}`}
           aria-label={`Abrir paleta de cores para ${label.toLowerCase()}`}
           aria-expanded={isPaletteOpen}
           style={
@@ -193,13 +195,38 @@ export function VisualInspectorPanel({
   const [activeTab, setActiveTab] = useState<InspectorTab>(() =>
     element.isBody ? 'colors' : 'text'
   );
+  const [tabSwitchAnim, setTabSwitchAnim] = useState<{
+    kind: 'next' | 'prev';
+    parity: 0 | 1;
+  } | null>(null);
+  const prevTabRef = useRef<InspectorTab>(element.isBody ? 'colors' : 'text');
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+  const tabIndicator = useSlidingIndicator<InspectorTab>(
+    activeTab,
+    `${sideLayout}-${sideWidth}`
+  );
   const [activePalette, setActivePalette] = useState<{
     prop: ColorPropId;
     anchorRect: {top: number; left: number; bottom: number; right: number};
   } | null>(null);
 
+  const handleSelectTab = (nextTab: InspectorTab) => {
+    const order: InspectorTab[] = ['text', 'colors', 'style', 'more'];
+    if (nextTab !== prevTabRef.current) {
+      const kind =
+        order.indexOf(nextTab) >= order.indexOf(prevTabRef.current) ? 'next' : 'prev';
+      setTabSwitchAnim((prev) => ({kind, parity: prev?.parity === 1 ? 0 : 1}));
+      prevTabRef.current = nextTab;
+    }
+    setActiveTab(nextTab);
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
+  };
+
   useEffect(() => {
     if (element.isBody && activeTab === 'text') {
+      prevTabRef.current = 'colors';
       setActiveTab('colors');
     }
   }, [element.path, element.isBody, activeTab]);
@@ -263,7 +290,7 @@ export function VisualInspectorPanel({
     <div
       aria-label="Editor visual de propriedades"
       style={sideLayout ? {width: `${sideWidth}px`} : undefined}
-      className={`anim-content-in shrink-0 border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex flex-col overflow-hidden ${
+      className={`anim-content-in treks-glass-surface shrink-0 flex flex-col overflow-hidden ${
         sideLayout
           ? 'h-full border-l'
           : 'h-[46dvh] min-h-[265px] max-h-[340px] w-full border-t'
@@ -271,7 +298,7 @@ export function VisualInspectorPanel({
     >
       <div className="@container flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Clean Inspector Header Bar */}
-      <div className="h-11 sm:h-10 shrink-0 px-3 sm:px-3.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-900/60 flex items-center justify-between gap-2">
+      <div className="treks-glass-subtle h-11 sm:h-10 shrink-0 px-3 sm:px-3.5 border-b flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">
           {element.friendlyLabel || 'Editar'}
         </span>
@@ -281,7 +308,6 @@ export function VisualInspectorPanel({
             type="button"
             disabled={isCodeLocked}
             onClick={() => onOpenCreate(element.isContainer ? 'inside' : 'after')}
-            data-tooltip="Adicionar caixa, botão ou texto"
             className="inline-flex items-center gap-1 h-8 sm:h-7 px-2 @[320px]:px-2.5 text-[11px] font-semibold rounded-md bg-blue-600 text-white dark:bg-sky-500 dark:text-neutral-950 hover:bg-blue-700 dark:hover:bg-sky-400 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3 h-3" aria-hidden="true" />
@@ -292,9 +318,9 @@ export function VisualInspectorPanel({
             type="button"
             onClick={onUndo}
             disabled={!canUndo || isCodeLocked}
-            data-tooltip="Desfazer última alteração visual"
+            data-tooltip="Desfazer"
             aria-label="Desfazer última alteração visual"
-            className="inline-flex items-center gap-1 h-8 sm:h-7 px-2 text-[11px] font-medium rounded-md border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1 h-8 sm:h-7 px-2 text-[11px] font-medium rounded-md border border-black/[0.08] dark:border-white/[0.1] text-neutral-700 dark:text-neutral-300 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" aria-hidden="true" />
             <span className="hidden @[340px]:inline">Desfazer</span>
@@ -304,8 +330,8 @@ export function VisualInspectorPanel({
             type="button"
             onClick={onClose}
             aria-label="Fechar painel de edição"
-            data-tooltip="Fechar painel"
-            className="h-8 w-8 sm:h-7 sm:w-7 inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-colors cursor-pointer"
+            data-tooltip="Fechar"
+            className="h-8 w-8 sm:h-7 sm:w-7 inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
           </button>
@@ -313,25 +339,36 @@ export function VisualInspectorPanel({
       </div>
 
       {/* Category Tab Switcher */}
-      <div className="shrink-0 px-3 sm:px-3.5 py-2 border-b border-neutral-100 dark:border-neutral-900 bg-white dark:bg-neutral-950">
+      <div className="shrink-0 px-3 sm:px-3.5 py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
         <div
+          ref={tabIndicator.containerRef}
           role="tablist"
           aria-label="Categorias do editor visual"
-          className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800"
+          className="treks-shuttle-track relative grid grid-cols-4 gap-1 p-1 rounded-lg border border-black/[0.06] dark:border-white/[0.08]"
         >
+          {tabIndicator.hasIndicator && (
+            <span
+              aria-hidden="true"
+              style={tabIndicator.indicatorStyle}
+              className="treks-shuttle-thumb pointer-events-none absolute top-0 left-0 rounded-md"
+            />
+          )}
           {tabs.map(({id, label, Icon}) => {
             const isSelected = activeTab === id;
             return (
               <button
                 key={id}
+                ref={tabIndicator.registerItem(id)}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
-                onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center justify-center gap-1 @[320px]:gap-1.5 h-9 sm:h-7 px-1 text-[11px] @[320px]:text-xs rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                onClick={() => handleSelectTab(id)}
+                className={`treks-no-neon treks-shuttle-item relative z-10 inline-flex items-center justify-center gap-1 @[320px]:gap-1.5 h-9 sm:h-7 px-1 text-[11px] @[320px]:text-xs font-medium rounded-md whitespace-nowrap cursor-pointer border ${
                   isSelected
-                    ? 'bg-white dark:bg-neutral-950 text-neutral-950 dark:text-neutral-100 font-semibold shadow-xs'
-                    : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 font-medium'
+                    ? tabIndicator.hasIndicator
+                      ? 'border-transparent text-neutral-950 dark:text-white'
+                      : 'treks-shuttle-thumb text-neutral-950 dark:text-white border-black/[0.08] dark:border-white/15'
+                    : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -343,7 +380,24 @@ export function VisualInspectorPanel({
       </div>
 
       {/* Scrollable Inspector Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-3.5 py-3 space-y-3.5">
+      <div
+        ref={bodyScrollRef}
+        className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-3.5 py-3 space-y-3.5"
+      >
+        {tabSwitchAnim && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20 treks-liquid-wave ${
+              tabSwitchAnim.kind === 'next'
+                ? tabSwitchAnim.parity === 0
+                  ? 'anim-water-sweep-next-a'
+                  : 'anim-water-sweep-next-b'
+                : tabSwitchAnim.parity === 0
+                ? 'anim-water-sweep-prev-a'
+                : 'anim-water-sweep-prev-b'
+            }`}
+          />
+        )}
         {isCodeLocked && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200">
             <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -352,7 +406,21 @@ export function VisualInspectorPanel({
         )}
 
         {activeTab === 'text' && (
-          <div role="tabpanel" className="space-y-3.5">
+          <div
+            key="inspector-tab-text"
+            role="tabpanel"
+            className={`${
+              tabSwitchAnim
+                ? tabSwitchAnim.kind === 'next'
+                  ? tabSwitchAnim.parity === 0
+                    ? 'anim-tab-next-a'
+                    : 'anim-tab-next-b'
+                  : tabSwitchAnim.parity === 0
+                  ? 'anim-tab-prev-a'
+                  : 'anim-tab-prev-b'
+                : 'anim-content-in'
+            } space-y-3.5`}
+          >
             {canEditText && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -606,7 +674,7 @@ export function VisualInspectorPanel({
                     <button
                       type="button"
                       onClick={() => emitStyle({'font-size': null})}
-                      data-tooltip="Restaurar tamanho padrão"
+                      data-tooltip="Restaurar"
                       className="p-1 text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -631,58 +699,54 @@ export function VisualInspectorPanel({
 
             {/* Weight & Align */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                {[
-                  {value: '400', label: 'Normal'},
-                  {value: '500', label: 'Médio'},
-                  {value: '700', label: 'Negrito'},
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={isCodeLocked}
-                    onClick={() => emitStyle({'font-weight': opt.value})}
-                    className={`px-2.5 py-1.5 sm:py-1 text-xs rounded-md transition-colors cursor-pointer disabled:opacity-50 ${
-                      weightCategory === opt.value
-                        ? 'bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs'
-                        : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <SlidingSegmented<string>
+                role="radiogroup"
+                ariaLabel="Peso da fonte"
+                size="sm"
+                disabled={isCodeLocked}
+                value={weightCategory}
+                onChange={(val) => emitStyle({'font-weight': val})}
+                items={[
+                  {id: '400', label: 'Normal'},
+                  {id: '500', label: 'Médio'},
+                  {id: '700', label: 'Negrito'},
+                ]}
+              />
 
-              <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                {[
-                  {value: 'left', label: 'Esquerda', Icon: AlignLeft},
-                  {value: 'center', label: 'Centro', Icon: AlignCenter},
-                  {value: 'right', label: 'Direita', Icon: AlignRight},
-                  {value: 'justify', label: 'Justificado', Icon: AlignJustify},
-                ].map(({value, label, Icon}) => (
-                  <button
-                    key={value}
-                    type="button"
-                    disabled={isCodeLocked}
-                    aria-label={`Alinhar ${label.toLowerCase()}`}
-                    data-tooltip={`Alinhar: ${label}`}
-                    onClick={() => emitStyle({'text-align': value})}
-                    className={`p-2 sm:p-1.5 rounded-md transition-colors cursor-pointer disabled:opacity-50 ${
-                      element.computed.textAlign === value
-                        ? 'bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 shadow-xs'
-                        : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+              <SlidingSegmented<string>
+                role="radiogroup"
+                ariaLabel="Alinhamento do texto"
+                size="sm"
+                disabled={isCodeLocked}
+                value={element.computed.textAlign}
+                onChange={(val) => emitStyle({'text-align': val})}
+                items={[
+                  {id: 'left', label: <AlignLeft className="w-3.5 h-3.5" aria-hidden="true" />, ariaLabel: 'Alinhar esquerda', tooltip: 'Alinhar: Esquerda'},
+                  {id: 'center', label: <AlignCenter className="w-3.5 h-3.5" aria-hidden="true" />, ariaLabel: 'Alinhar centro', tooltip: 'Alinhar: Centro'},
+                  {id: 'right', label: <AlignRight className="w-3.5 h-3.5" aria-hidden="true" />, ariaLabel: 'Alinhar direita', tooltip: 'Alinhar: Direita'},
+                  {id: 'justify', label: <AlignJustify className="w-3.5 h-3.5" aria-hidden="true" />, ariaLabel: 'Alinhar justificado', tooltip: 'Alinhar: Justificado'},
+                ]}
+              />
             </div>
           </div>
         )}
 
         {activeTab === 'colors' && (
-          <div role="tabpanel" className="space-y-1">
+          <div
+            key="inspector-tab-colors"
+            role="tabpanel"
+            className={`${
+              tabSwitchAnim
+                ? tabSwitchAnim.kind === 'next'
+                  ? tabSwitchAnim.parity === 0
+                    ? 'anim-tab-next-a'
+                    : 'anim-tab-next-b'
+                  : tabSwitchAnim.parity === 0
+                  ? 'anim-tab-prev-a'
+                  : 'anim-tab-prev-b'
+                : 'anim-content-in'
+            } space-y-1`}
+          >
             <ColorControlRow
               label="Cor do texto"
               swatchColor={element.computed.colorDisplay ?? element.computed.color}
@@ -728,38 +792,46 @@ export function VisualInspectorPanel({
         )}
 
         {activeTab === 'style' && (
-          <div role="tabpanel" className="space-y-3.5">
+          <div
+            key="inspector-tab-style"
+            role="tabpanel"
+            className={`${
+              tabSwitchAnim
+                ? tabSwitchAnim.kind === 'next'
+                  ? tabSwitchAnim.parity === 0
+                    ? 'anim-tab-next-a'
+                    : 'anim-tab-next-b'
+                  : tabSwitchAnim.parity === 0
+                  ? 'anim-tab-prev-a'
+                  : 'anim-tab-prev-b'
+                : 'anim-content-in'
+            } space-y-3.5`}
+          >
             {!element.isBody && (
               <div className="space-y-1.5">
                 <span className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                   Largura
                 </span>
-                <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                  {[
-                    {id: 'auto' as const, label: 'Automática', value: null},
-                    {id: 'half' as const, label: 'Metade', value: '50%'},
-                    {id: 'full' as const, label: 'Largura toda', value: '100%'},
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={isCodeLocked}
-                      onClick={() =>
-                        emitStyle({
-                          width: opt.value,
-                          ...(opt.value ? {'box-sizing': 'border-box'} : {}),
-                        })
-                      }
-                      className={`h-8 sm:h-7 px-2 text-xs rounded-md transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
-                        element.computed.widthMode === opt.id
-                          ? 'bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs'
-                          : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <SlidingSegmented<'auto' | 'half' | 'full'>
+                  role="radiogroup"
+                  ariaLabel="Largura do elemento"
+                  layout="grid"
+                  size="sm"
+                  disabled={isCodeLocked}
+                  value={element.computed.widthMode}
+                  onChange={(id) => {
+                    const value = id === 'half' ? '50%' : id === 'full' ? '100%' : null;
+                    emitStyle({
+                      width: value,
+                      ...(value ? {'box-sizing': 'border-box'} : {}),
+                    });
+                  }}
+                  items={[
+                    {id: 'auto', label: 'Automática'},
+                    {id: 'half', label: 'Metade'},
+                    {id: 'full', label: 'Largura toda'},
+                  ]}
+                />
               </div>
             )}
 
@@ -885,27 +957,20 @@ export function VisualInspectorPanel({
                   <span className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                     Sombra
                   </span>
-                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
-                    {[
-                      {id: 'none' as const, label: 'Sem sombra'},
-                      {id: 'soft' as const, label: 'Suave'},
-                      {id: 'strong' as const, label: 'Forte'},
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={isCodeLocked}
-                        onClick={() => emitStyle({'box-shadow': SHADOW_PRESETS[opt.id]})}
-                        className={`h-8 sm:h-7 px-2 text-xs rounded-md transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
-                          element.computed.shadowMode === opt.id
-                            ? 'bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs'
-                            : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  <SlidingSegmented<'none' | 'soft' | 'strong'>
+                    role="radiogroup"
+                    ariaLabel="Sombra do elemento"
+                    layout="grid"
+                    size="sm"
+                    disabled={isCodeLocked}
+                    value={element.computed.shadowMode}
+                    onChange={(id) => emitStyle({'box-shadow': SHADOW_PRESETS[id]})}
+                    items={[
+                      {id: 'none', label: 'Sem sombra'},
+                      {id: 'soft', label: 'Suave'},
+                      {id: 'strong', label: 'Forte'},
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -1040,7 +1105,21 @@ export function VisualInspectorPanel({
         )}
 
         {activeTab === 'more' && (
-          <div role="tabpanel" className="space-y-2.5">
+          <div
+            key="inspector-tab-more"
+            role="tabpanel"
+            className={`${
+              tabSwitchAnim
+                ? tabSwitchAnim.kind === 'next'
+                  ? tabSwitchAnim.parity === 0
+                    ? 'anim-tab-next-a'
+                    : 'anim-tab-next-b'
+                  : tabSwitchAnim.parity === 0
+                  ? 'anim-tab-prev-a'
+                  : 'anim-tab-prev-b'
+                : 'anim-content-in'
+            } space-y-2.5`}
+          >
             {element.isBody ? (
               <div className="space-y-2">
                 <button

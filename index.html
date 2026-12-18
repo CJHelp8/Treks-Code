@@ -3,12 +3,68 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Treks Code — Editor Minimalista de HTML, CSS e JS</title>
-    <meta name="description" content="Editor minimalista para escrever, armazenar e executar código HTML, CSS e JavaScript no navegador." />
-    <meta property="og:title" content="Treks Code — Editor Minimalista de HTML, CSS e JS" />
-    <meta property="og:description" content="Editor minimalista para escrever, armazenar e executar código HTML, CSS e JavaScript no navegador." />
+    <title>Treks Code — Editor Online de HTML, CSS, JS e React</title>
+    <meta
+      name="description"
+      content="Escreva, compile e compartilhe código HTML, CSS, JavaScript, TypeScript e React ao vivo no navegador com visualização instantânea, edição visual e IA."
+    />
+    <meta
+      name="keywords"
+      content="Treks Code, editor HTML online, editor CSS JavaScript online, editor React TypeScript navegador, programar em português, sandbox web, IDE online gratuita, visualização ao vivo, compartilhar código em tempo real"
+    />
+    <meta name="author" content="Treks Code" />
+    <meta name="application-name" content="Treks Code" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+
+    <meta property="og:locale" content="pt_BR" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Treks Code" />
+    <meta property="og:title" content="Treks Code — Editor Online de HTML, CSS, JS e React" />
+    <meta
+      property="og:description"
+      content="Escreva, compile e compartilhe código HTML, CSS, JavaScript, TypeScript e React ao vivo no navegador com visualização instantânea, edição visual e IA."
+    />
+
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Treks Code — Editor Online de HTML, CSS, JS e React" />
+    <meta
+      name="twitter:description"
+      content="Escreva, compile e compartilhe código HTML, CSS, JavaScript, TypeScript e React ao vivo no navegador com visualização instantânea, edição visual e IA."
+    />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Treks Code",
+        "alternateName": ["Treks", "Treks Code Editor"],
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "All",
+        "inLanguage": "pt-BR",
+        "description": "Editor web para escrever, testar, editar visualmente e compartilhar projetos HTML, CSS, JavaScript, TypeScript e React em tempo real no navegador.",
+        "featureList": [
+          "Editor de HTML, CSS, JavaScript, TypeScript e React no navegador",
+          "Visualização ao vivo com simulação de computador, tablet e celular",
+          "Edição visual sem código de textos, cores e espaçamentos",
+          "Compartilhamento ao vivo por link com permissões personalizadas",
+          "Modo opcional de codificação em português",
+          "Assistente Treks AI com análise de código, imagens e áudio"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        }
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,7 +73,21 @@
     />
   </head>
   <body class="bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 antialiased selection:bg-neutral-900 selection:text-white dark:selection:bg-neutral-100 dark:selection:text-neutral-900">
-    <div id="root"></div>
+    <div id="root">
+      <noscript>
+        <main style="max-width:720px;margin:48px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;">
+          <h1>Treks Code — Editor Online de HTML, CSS, JavaScript, TypeScript e React</h1>
+          <p>
+            O Treks Code é um editor de código online em português para criar, testar e compartilhar páginas web diretamente no navegador, com visualização instantânea, edição visual, salvamento em nuvem e compartilhamento ao vivo por link.
+          </p>
+          <ul>
+            <li>Suporte a HTML5, CSS3, JavaScript, TypeScript e React/TSX</li>
+            <li>Modo opcional para programar em português</li>
+            <li>Visualização ao vivo com permissões personalizadas para convidados</li>
+          </ul>
+        </main>
+      </noscript>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

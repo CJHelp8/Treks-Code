@@ -32,6 +32,10 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function parentLiveSession(sessionId) {
+      return get(/databases/$(database)/documents/liveSessions/$(sessionId)).data;
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
@@ -46,14 +50,35 @@ service cloud.firestore {
         && data.email.size() <= 254
         && data.photoURL is string
         && data.photoURL.size() <= 40000
-        && (!('initialEditorLayout' in data) || (data.initialEditorLayout is string && data.initialEditorLayout.size() <= 20 && data.initialEditorLayout in ['code-only', 'split']))
+        && (!('initialEditorLayout' in data) || (data.initialEditorLayout is string && data.initialEditorLayout.size() <= 20 && data.initialEditorLayout in ['code-only', 'split', 'triple']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserCredits(data, userId) {
+      return data.keys().hasAll(['ownerId', 'creditsLimit', 'creditsUsed', 'creditsRemaining', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'creditsLimit', 'creditsUsed', 'creditsRemaining', 'lastPromptChars', 'windowStartedAt', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.creditsLimit is int
+        && data.creditsLimit == 500
+        && data.creditsUsed is int
+        && data.creditsUsed >= 0
+        && data.creditsUsed <= 500
+        && data.creditsRemaining is int
+        && data.creditsRemaining >= 0
+        && data.creditsRemaining <= 500
+        && data.creditsRemaining == (500 - data.creditsUsed)
+        && (!('lastPromptChars' in data) || (data.lastPromptChars is int && data.lastPromptChars >= 0 && data.lastPromptChars <= 500))
+        && (!('windowStartedAt' in data) || data.windowStartedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidSnippet(data, userId, snippetId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'html', 'css', 'js', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'title', 'html', 'css', 'js', 'mode', 'webTabs', 'python', 'isLocked', 'lockPasswordHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'html', 'css', 'js', 'ts', 'react', 'mode', 'webTabs', 'python', 'isLocked', 'lockPasswordHash', 'createdAt', 'updatedAt'])
         && data.id == snippetId
         && isValidId(data.id)
         && data.ownerId == request.auth.uid
@@ -68,14 +93,122 @@ service cloud.firestore {
         && data.css.size() <= 200000
         && data.js is string
         && data.js.size() <= 200000
-        && (!('mode' in data) || (data.mode is string && data.mode in ['web', 'python']))
-        && (!('webTabs' in data) || (data.webTabs is list && data.webTabs.size() >= 1 && data.webTabs.size() <= 3 && data.webTabs.hasOnly(['html', 'css', 'js'])))
+        && (!('ts' in data) || (data.ts is string && data.ts.size() <= 200000))
+        && (!('react' in data) || (data.react is string && data.react.size() <= 200000))
+        && (!('mode' in data) || (data.mode is string && data.mode.size() <= 20 && data.mode in ['web', 'python']))
+        && (!('webTabs' in data) || (data.webTabs is list && data.webTabs.size() >= 1 && data.webTabs.size() <= 5 && data.webTabs.hasOnly(['html', 'css', 'js', 'ts', 'react'])))
         && (!('python' in data) || (data.python is string && data.python.size() <= 200000))
         && (!('isLocked' in data) || data.isLocked is bool)
         && (!('lockPasswordHash' in data) || (data.lockPasswordHash is string && data.lockPasswordHash.size() <= 200))
         && (!('lockPasswordHash' in data) || data.lockPasswordHash.size() == 0 || (('isLocked' in data) && data.isLocked == true))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveSession(data, sessionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'ownerName',
+          'title',
+          'webTabs',
+          'html',
+          'css',
+          'js',
+          'ts',
+          'react',
+          'codingInPortuguese',
+          'isActive',
+          'canViewCode',
+          'canEditCode',
+          'canVisualEdit',
+          'canViewConsole',
+          'canExport',
+          'requireSignInToView',
+          'lastEditedByUid',
+          'lastEditedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'ownerName',
+          'title',
+          'webTabs',
+          'html',
+          'css',
+          'js',
+          'ts',
+          'react',
+          'codingInPortuguese',
+          'isActive',
+          'canViewCode',
+          'canEditCode',
+          'canVisualEdit',
+          'canViewConsole',
+          'canExport',
+          'requireSignInToView',
+          'lastEditedByUid',
+          'lastEditedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == sessionId
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerName is string
+        && data.ownerName.size() <= 120
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.webTabs is list
+        && data.webTabs.size() >= 1
+        && data.webTabs.size() <= 5
+        && data.webTabs.hasOnly(['html', 'css', 'js', 'ts', 'react'])
+        && data.html is string
+        && data.html.size() <= 200000
+        && data.css is string
+        && data.css.size() <= 200000
+        && data.js is string
+        && data.js.size() <= 200000
+        && data.ts is string
+        && data.ts.size() <= 200000
+        && data.react is string
+        && data.react.size() <= 200000
+        && data.codingInPortuguese is bool
+        && data.isActive is bool
+        && data.canViewCode is bool
+        && data.canEditCode is bool
+        && data.canVisualEdit is bool
+        && data.canViewConsole is bool
+        && data.canExport is bool
+        && data.requireSignInToView is bool
+        && isValidId(data.lastEditedByUid)
+        && data.lastEditedByName is string
+        && data.lastEditedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveParticipant(data, participantId) {
+      return data.keys().hasAll(['uid', 'displayName', 'color', 'role', 'activeTab', 'joinedAt', 'lastSeenAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'color', 'role', 'activeTab', 'joinedAt', 'lastSeenAt'])
+        && data.uid == participantId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.color is string
+        && data.color.size() == 7
+        && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.role is string
+        && data.role.size() <= 16
+        && data.role in ['owner', 'editor', 'viewer']
+        && data.activeTab is string
+        && data.activeTab.size() <= 10
+        && data.activeTab in ['html', 'css', 'js', 'ts', 'react']
+        && data.joinedAt is timestamp
+        && data.lastSeenAt is timestamp;
     }
 
     // --- Private User Profiles (contains PII email) ---
@@ -103,6 +236,65 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // --- User's Monotonic 500-Credit Allowance ---
+      match /credits/{creditDocId} {
+        allow get: if isVerified()
+          && isOwner(userId)
+          && isValidId(userId)
+          && creditDocId == 'balance';
+
+        allow list: if false;
+
+        allow create: if isVerified()
+          && isOwner(userId)
+          && isValidId(userId)
+          && creditDocId == 'balance'
+          && isValidUserCredits(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (!('windowStartedAt' in incoming()) || incoming().windowStartedAt == request.time)
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isOwner(userId)
+          && isValidId(userId)
+          && creditDocId == 'balance'
+          && isValidUserCredits(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().creditsLimit == existing().creditsLimit
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Consume credits within active 24h cycle
+            (
+              existing().creditsRemaining > 0
+              && incoming().creditsUsed > existing().creditsUsed
+              && incoming().creditsRemaining < existing().creditsRemaining
+              && (
+                ('windowStartedAt' in existing() && 'windowStartedAt' in incoming() && incoming().windowStartedAt == existing().windowStartedAt)
+                || (!('windowStartedAt' in existing()) && (!('windowStartedAt' in incoming()) || incoming().windowStartedAt == request.time))
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['creditsUsed', 'creditsRemaining', 'lastPromptChars', 'windowStartedAt', 'updatedAt'])
+            )
+            // Action 2: Reset allowance to 500 after 24 hours have elapsed (server-verified)
+            || (
+              (
+                ('windowStartedAt' in existing() && request.time >= existing().windowStartedAt + duration.value(24, 'h'))
+                || (!('windowStartedAt' in existing()) && request.time >= existing().updatedAt + duration.value(24, 'h'))
+              )
+              && incoming().creditsUsed == 0
+              && incoming().creditsRemaining == 500
+              && (!('lastPromptChars' in incoming()) || incoming().lastPromptChars == 0)
+              && 'windowStartedAt' in incoming()
+              && incoming().windowStartedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['creditsUsed', 'creditsRemaining', 'lastPromptChars', 'windowStartedAt', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
 
       // --- User's Private Code Snippets ---
       match /snippets/{snippetId} {
@@ -139,7 +331,7 @@ service cloud.firestore {
             // Action 1: Update unlocked snippet code/title
             (
               (!('isLocked' in existing()) || existing().isLocked != true)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'html', 'css', 'js', 'mode', 'webTabs', 'python', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'html', 'css', 'js', 'ts', 'react', 'mode', 'webTabs', 'python', 'updatedAt'])
             )
             // Action 2: Lock or unlock snippet (cannot alter code/title in the same write)
             || (
@@ -154,7 +346,171 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid
           && (!('isLocked' in existing()) || existing().isLocked != true);
       }
+    }
 
+    // --- Real-Time Shared Coding & Preview Sessions ---
+    match /liveSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (
+        (isVerified() && existing().ownerId == request.auth.uid)
+        || !existing().requireSignInToView
+        || isVerified()
+      );
+
+      allow list: if isVerified() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(sessionId)
+        && isValidLiveSession(incoming(), sessionId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().lastEditedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(sessionId)
+        && isValidLiveSession(incoming(), sessionId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().lastEditedByUid == request.auth.uid
+        && (
+          // Action 1: Owner updates code, permissions, or active state
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'webTabs',
+              'html',
+              'css',
+              'js',
+              'ts',
+              'react',
+              'codingInPortuguese',
+              'isActive',
+              'canViewCode',
+              'canEditCode',
+              'canVisualEdit',
+              'canViewConsole',
+              'canExport',
+              'requireSignInToView',
+              'lastEditedByUid',
+              'lastEditedByName',
+              'updatedAt'
+            ])
+          )
+          // Action 2: Collaborator edits code when session is active and code editing is allowed
+          || (
+            existing().isActive == true
+            && existing().canEditCode == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'webTabs',
+              'html',
+              'css',
+              'js',
+              'ts',
+              'react',
+              'lastEditedByUid',
+              'lastEditedByName',
+              'updatedAt'
+            ])
+          )
+          // Action 3: Collaborator performs visual-only HTML/CSS edit when allowed
+          || (
+            existing().isActive == true
+            && existing().canVisualEdit == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'html',
+              'css',
+              'lastEditedByUid',
+              'lastEditedByName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(sessionId)
+        && existing().ownerId == request.auth.uid;
+
+      // --- Connected Participants inside a Live Session ---
+      match /participants/{participantId} {
+        allow get: if isValidId(sessionId)
+          && isValidId(participantId)
+          && exists(/databases/$(database)/documents/liveSessions/$(sessionId))
+          && (
+            (isVerified() && parentLiveSession(sessionId).ownerId == request.auth.uid)
+            || (
+              parentLiveSession(sessionId).isActive == true
+              && (!parentLiveSession(sessionId).requireSignInToView || isVerified())
+            )
+          );
+
+        allow list: if isValidId(sessionId)
+          && exists(/databases/$(database)/documents/liveSessions/$(sessionId))
+          && (
+            (isVerified() && parentLiveSession(sessionId).ownerId == request.auth.uid)
+            || (
+              parentLiveSession(sessionId).isActive == true
+              && (!parentLiveSession(sessionId).requireSignInToView || isVerified())
+            )
+          );
+
+        allow create: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(participantId)
+          && isOwner(participantId)
+          && isValidLiveParticipant(incoming(), participantId)
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && incoming().lastSeenAt == request.time
+          && exists(/databases/$(database)/documents/liveSessions/$(sessionId))
+          && (
+            (parentLiveSession(sessionId).ownerId == request.auth.uid && incoming().role == 'owner')
+            || (
+              parentLiveSession(sessionId).isActive == true
+              && (
+                (parentLiveSession(sessionId).canEditCode == true || parentLiveSession(sessionId).canVisualEdit == true)
+                  ? incoming().role in ['editor', 'viewer']
+                  : incoming().role == 'viewer'
+              )
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(participantId)
+          && isOwner(participantId)
+          && isValidLiveParticipant(incoming(), participantId)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().lastSeenAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'color', 'role', 'activeTab', 'lastSeenAt'])
+          && exists(/databases/$(database)/documents/liveSessions/$(sessionId))
+          && (
+            (parentLiveSession(sessionId).ownerId == request.auth.uid && incoming().role == 'owner')
+            || (
+              parentLiveSession(sessionId).isActive == true
+              && (
+                (parentLiveSession(sessionId).canEditCode == true || parentLiveSession(sessionId).canVisualEdit == true)
+                  ? incoming().role in ['editor', 'viewer']
+                  : incoming().role == 'viewer'
+              )
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(participantId)
+          && (
+            isOwner(participantId)
+            || (
+              exists(/databases/$(database)/documents/liveSessions/$(sessionId))
+              && parentLiveSession(sessionId).ownerId == request.auth.uid
+            )
+          );
+      }
     }
   }
 }

@@ -19,6 +19,15 @@ export interface VisualBreadcrumbItem {
   label: string;
 }
 
+export interface DomTreeNode {
+  path: string;
+  tagName: string;
+  label: string;
+  id?: string;
+  className?: string;
+  children: DomTreeNode[];
+}
+
 export interface VisualElementSnapshot {
   path: string;
   tagName: string;
@@ -40,6 +49,9 @@ export interface VisualElementSnapshot {
     alt?: string;
     placeholder?: string;
   };
+  id?: string;
+  className?: string;
+  rawAttrs?: Record<string, string>;
   computed: {
     color: string;
     colorDisplay?: string;
@@ -51,17 +63,68 @@ export interface VisualElementSnapshot {
     borderTransparent?: boolean;
     fontSize: number;
     fontWeight: string;
+    fontFamily?: string;
+    fontStyle?: string;
+    lineHeight?: string;
+    letterSpacing?: string;
     textAlign: 'left' | 'center' | 'right' | 'justify';
+    textDecoration?: string;
+    textTransform?: string;
+    textShadow?: string;
+    whiteSpace?: string;
     padding: number;
+    paddingTop?: number;
+    paddingRight?: number;
+    paddingBottom?: number;
+    paddingLeft?: number;
+    marginTop?: number;
+    marginRight?: number;
+    marginBottom?: number;
+    marginLeft?: number;
     borderRadius: number;
+    borderTopLeftRadius?: number;
+    borderTopRightRadius?: number;
+    borderBottomRightRadius?: number;
+    borderBottomLeftRadius?: number;
     borderWidth: number;
+    borderStyle?: string;
     position: string;
     offsetX: number;
     offsetY: number;
+    right?: string;
+    bottom?: string;
+    zIndex?: string;
     opacity: number;
     shadowMode: 'none' | 'soft' | 'strong';
+    boxShadow?: string;
     widthMode: 'auto' | 'half' | 'full';
+    width?: string;
+    height?: string;
+    minWidth?: string;
+    maxWidth?: string;
+    minHeight?: string;
+    maxHeight?: string;
+    boxSizing?: string;
+    overflow?: string;
+    aspectRatio?: string;
     display: string;
+    flexDirection?: string;
+    justifyContent?: string;
+    alignItems?: string;
+    flexWrap?: string;
+    gap?: string;
+    gridTemplateColumns?: string;
+    cursor?: string;
+    backgroundImage?: string;
+    backgroundSize?: string;
+    backgroundPosition?: string;
+    backgroundRepeat?: string;
+    objectFit?: string;
+    filter?: string;
+    backdropFilter?: string;
+    transform?: string;
+    transition?: string;
+    animation?: string;
   };
   inlineProps: string[];
 }
@@ -70,6 +133,10 @@ export interface VisualStylePatch {
   text?: string;
   attr?: {
     name: 'href' | 'target' | 'src' | 'alt' | 'placeholder';
+    value: string | null;
+  };
+  rawAttr?: {
+    name: string;
     value: string | null;
   };
   styles?: Record<string, string | null>;
@@ -614,6 +681,36 @@ const ATTR_PT_ALIASES: Record<
   },
 };
 
+function sanitizeVisualAttributeValue(
+  attrName: 'href' | 'target' | 'src' | 'alt' | 'placeholder',
+  value: string | null
+): string | null {
+  if (value === null) return null;
+  if (attrName !== 'href' && attrName !== 'src') {
+    return value;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const compact = trimmed.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+
+  if (
+    compact.startsWith('javascript:') ||
+    compact.startsWith('vbscript:') ||
+    compact.startsWith('data:text/html') ||
+    compact.startsWith('data:application/')
+  ) {
+    return '#';
+  }
+
+  if (attrName === 'src' && compact.startsWith('data:')) {
+    const isSafeDataImage = /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,/i.test(trimmed);
+    return isSafeDataImage ? trimmed : '';
+  }
+
+  return trimmed;
+}
+
 export function updateElementAttributeInHtml(
   html: string,
   path: string,
@@ -627,8 +724,9 @@ export function updateElementAttributeInHtml(
 
   const meta = ATTR_PT_ALIASES[attrName];
   const preferredName = portugueseMode ? meta.pt : attrName;
+  const safeValue = sanitizeVisualAttributeValue(attrName, value);
   const normalizedValue =
-    portugueseMode && attrName === 'target' && value === '_blank' ? '_nova-aba' : value;
+    portugueseMode && attrName === 'target' && safeValue === '_blank' ? '_nova-aba' : safeValue;
   const openTag = html.slice(target.openTagStart, target.openTagEnd);
   const nextOpenTag = upsertTagAttribute(
     openTag,
@@ -638,6 +736,68 @@ export function updateElementAttributeInHtml(
   );
 
   return html.slice(0, target.openTagStart) + nextOpenTag + html.slice(target.openTagEnd);
+}
+
+export function updateElementRawAttributeInHtml(
+  html: string,
+  path: string,
+  attrName: string,
+  value: string | null
+): string {
+  const cleanName = attrName.trim().toLowerCase();
+  if (!cleanName || !/^[a-z][a-z0-9_.:-]*$/i.test(cleanName)) return html;
+  if (cleanName.startsWith('on')) return html; // block inline event handler injection
+  if (cleanName === 'style' || cleanName === 'data-treks-path') return html;
+
+  const elements = parseSourceHtmlElements(html);
+  const target = elements.find((item) => item.path === path);
+  if (!target) return html;
+
+  let safeValue = value;
+  if (safeValue !== null && (cleanName === 'href' || cleanName === 'src' || cleanName === 'action' || cleanName === 'poster')) {
+    const compact = safeValue.trim().replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+    if (
+      compact.startsWith('javascript:') ||
+      compact.startsWith('vbscript:') ||
+      compact.startsWith('data:text/html')
+    ) {
+      safeValue = '#';
+    }
+  }
+
+  const openTag = html.slice(target.openTagStart, target.openTagEnd);
+  const nextOpenTag = upsertTagAttribute(openTag, [cleanName], cleanName, safeValue);
+  return html.slice(0, target.openTagStart) + nextOpenTag + html.slice(target.openTagEnd);
+}
+
+export function changeElementTagInHtml(
+  html: string,
+  path: string,
+  nextTag: string
+): StructuralEditResult {
+  if (!path || path === 'body') return {html, selectedPath: path};
+  const safeTag = nextTag.trim().toLowerCase();
+  if (!/^[a-z][a-z0-9-]*$/.test(safeTag)) return {html, selectedPath: path};
+
+  const elements = parseSourceHtmlElements(html);
+  const target = elements.find((el) => el.path === path);
+  if (!target || target.isVoid || target.innerStart < 0 || target.innerEnd < target.innerStart) {
+    return {html, selectedPath: path};
+  }
+
+  const rawOpen = html.slice(target.openTagStart, target.openTagEnd);
+  const innerHtml = html.slice(target.innerStart, target.innerEnd);
+  const openTagMatch = /^<\s*[a-zA-Z\u00C0-\u024F0-9:-]+/.exec(rawOpen);
+  if (!openTagMatch) return {html, selectedPath: path};
+
+  const nextOpen = `<${safeTag}${rawOpen.slice(openTagMatch[0].length)}`;
+  const nextHtml =
+    html.slice(0, target.openTagStart) +
+    nextOpen +
+    innerHtml +
+    `</${safeTag}>` +
+    html.slice(target.closeTagEnd);
+  return {html: nextHtml, selectedPath: path};
 }
 
 function splitCssDeclarations(declText: string): string[] {
@@ -1321,6 +1481,7 @@ export function buildVisualEditOverlayScript(
   var RUN_ID = ${JSON.stringify(runId)};
   var INITIAL_PATH = ${JSON.stringify(initialSelectedPath)};
   var paused = false;
+  var toolMode = 'move';
   var selectedPath = null;
   var editingEl = null;
 
@@ -1452,10 +1613,30 @@ export function buildVisualEditOverlayScript(
     }
 
     var inlineProps = [];
-    var checkProps = ['color', 'background-color', 'border-color', 'font-size', 'font-weight', 'text-align', 'padding', 'border-radius', 'border-width', 'position', 'left', 'top', 'opacity', 'box-shadow', 'width', 'display'];
+    var checkProps = [
+      'color', 'background-color', 'background', 'background-image', 'border-color', 'border-style', 'border-width',
+      'border-radius', 'font-size', 'font-weight', 'font-family', 'font-style', 'line-height', 'letter-spacing',
+      'text-align', 'text-decoration', 'text-transform', 'text-shadow', 'white-space',
+      'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+      'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+      'position', 'left', 'top', 'right', 'bottom', 'z-index', 'opacity', 'box-shadow',
+      'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
+      'box-sizing', 'overflow', 'aspect-ratio', 'display',
+      'flex-direction', 'justify-content', 'align-items', 'flex-wrap', 'gap', 'grid-template-columns',
+      'cursor', 'object-fit', 'filter', 'backdrop-filter', 'transform', 'transition', 'animation'
+    ];
     for (var k = 0; k < checkProps.length; k += 1) {
       if (el.style.getPropertyValue(checkProps[k])) {
         inlineProps.push(checkProps[k]);
+      }
+    }
+
+    var rawAttrs = {};
+    if (!isBody && el.attributes) {
+      for (var ai = 0; ai < el.attributes.length; ai += 1) {
+        var at = el.attributes[ai];
+        if (!at || at.name === 'data-treks-path' || at.name === 'data-treks-selected' || at.name === 'data-treks-visual-editing' || at.name === 'style' || at.name === 'contenteditable') continue;
+        rawAttrs[at.name] = at.value;
       }
     }
 
@@ -1488,6 +1669,9 @@ export function buildVisualEditOverlayScript(
       childrenSummary: childElems.slice(0, 6),
       breadcrumbs: breadcrumbs,
       text: !isBody && !isVoid && !hasChildElements ? (el.textContent || '') : '',
+      id: !isBody ? (el.getAttribute('id') || '') : '',
+      className: !isBody ? (el.getAttribute('class') || '') : '',
+      rawAttrs: rawAttrs,
       attrs: {
         href: tag === 'a' ? (el.getAttribute('href') || '') : undefined,
         target: tag === 'a' ? (el.getAttribute('target') || '') : undefined,
@@ -1508,30 +1692,126 @@ export function buildVisualEditOverlayScript(
         borderTransparent: isTransparentColor(cs.borderTopColor) || parsePx(cs.borderTopWidth) === 0,
         fontSize: parsePx(cs.fontSize) || 16,
         fontWeight: String(cs.fontWeight || '400'),
+        fontFamily: String(cs.fontFamily || ''),
+        fontStyle: String(cs.fontStyle || 'normal'),
+        lineHeight: String(cs.lineHeight || ''),
+        letterSpacing: String(cs.letterSpacing || ''),
         textAlign: normalizeAlign(cs.textAlign),
+        textDecoration: String(cs.textDecorationLine || 'none'),
+        textTransform: String(cs.textTransform || 'none'),
+        textShadow: String(cs.textShadow || 'none'),
+        whiteSpace: String(cs.whiteSpace || 'normal'),
         padding: parsePx(cs.paddingTop),
+        paddingTop: parsePx(cs.paddingTop),
+        paddingRight: parsePx(cs.paddingRight),
+        paddingBottom: parsePx(cs.paddingBottom),
+        paddingLeft: parsePx(cs.paddingLeft),
+        marginTop: parsePx(cs.marginTop),
+        marginRight: parsePx(cs.marginRight),
+        marginBottom: parsePx(cs.marginBottom),
+        marginLeft: parsePx(cs.marginLeft),
         borderRadius: parsePx(cs.borderTopLeftRadius),
+        borderTopLeftRadius: parsePx(cs.borderTopLeftRadius),
+        borderTopRightRadius: parsePx(cs.borderTopRightRadius),
+        borderBottomRightRadius: parsePx(cs.borderBottomRightRadius),
+        borderBottomLeftRadius: parsePx(cs.borderBottomLeftRadius),
         borderWidth: parsePx(cs.borderTopWidth),
+        borderStyle: String(cs.borderTopStyle || 'none'),
         position: computedPos,
         offsetX: offsetX,
         offsetY: offsetY,
+        right: String(el.style.getPropertyValue('right') || ''),
+        bottom: String(el.style.getPropertyValue('bottom') || ''),
+        zIndex: String(el.style.getPropertyValue('z-index') || cs.zIndex || 'auto'),
         opacity: opacityPct,
         shadowMode: shadowMode,
+        boxShadow: String(el.style.getPropertyValue('box-shadow') || cs.boxShadow || 'none'),
         widthMode: widthMode,
+        width: String(el.style.getPropertyValue('width') || ''),
+        height: String(el.style.getPropertyValue('height') || ''),
+        minWidth: String(el.style.getPropertyValue('min-width') || ''),
+        maxWidth: String(el.style.getPropertyValue('max-width') || ''),
+        minHeight: String(el.style.getPropertyValue('min-height') || ''),
+        maxHeight: String(el.style.getPropertyValue('max-height') || ''),
+        boxSizing: String(cs.boxSizing || 'content-box'),
+        overflow: String(cs.overflow || 'visible'),
+        aspectRatio: String(el.style.getPropertyValue('aspect-ratio') || ''),
         display: String(cs.display || 'block'),
+        flexDirection: String(cs.flexDirection || 'row'),
+        justifyContent: cs.justifyContent === 'normal' ? 'flex-start' : String(cs.justifyContent || 'flex-start'),
+        alignItems: cs.alignItems === 'normal' ? 'stretch' : String(cs.alignItems || 'stretch'),
+        flexWrap: String(cs.flexWrap || 'nowrap'),
+        gap: String(el.style.getPropertyValue('gap') || cs.gap || ''),
+        gridTemplateColumns: String(el.style.getPropertyValue('grid-template-columns') || ''),
+        cursor: String(cs.cursor || 'auto'),
+        backgroundImage: String(el.style.getPropertyValue('background-image') || el.style.getPropertyValue('background') || ''),
+        backgroundSize: String(cs.backgroundSize || 'auto'),
+        backgroundPosition: String(cs.backgroundPosition || '0% 0%'),
+        backgroundRepeat: String(cs.backgroundRepeat || 'repeat'),
+        objectFit: String(cs.objectFit || 'fill'),
+        filter: String(el.style.getPropertyValue('filter') || ''),
+        backdropFilter: String(el.style.getPropertyValue('backdrop-filter') || ''),
+        transform: String(el.style.getPropertyValue('transform') || ''),
+        transition: String(el.style.getPropertyValue('transition') || ''),
+        animation: String(el.style.getPropertyValue('animation') || ''),
       },
       inlineProps: inlineProps,
     };
+  }
+
+  function buildDomTree(rootEl, depth) {
+    if (!rootEl || depth > 10) return null;
+    var isBody = rootEl === document.body;
+    var path = getPathForEl(rootEl);
+    var tag = rootEl.tagName.toLowerCase();
+    var children = [];
+    for (var i = 0; i < rootEl.children.length; i += 1) {
+      var ch = rootEl.children[i];
+      if (!ch || ch.getAttribute('data-treks-internal') === 'true') continue;
+      if (ch.tagName === 'SCRIPT' || ch.tagName === 'STYLE') continue;
+      var cp = ch.getAttribute('data-treks-path');
+      if (!cp) continue;
+      var node = buildDomTree(ch, depth + 1);
+      if (node) children.push(node);
+    }
+    return {
+      path: path,
+      tagName: tag,
+      label: isBody ? 'Página inteira' : getFriendly(tag),
+      id: !isBody ? (rootEl.getAttribute('id') || undefined) : undefined,
+      className: !isBody ? (rootEl.getAttribute('class') || undefined) : undefined,
+      children: children
+    };
+  }
+
+  function emitDomTree() {
+    var tree = buildDomTree(document.body, 0);
+    if (!tree) return;
+    window.parent.postMessage({
+      source: 'traco-visual',
+      runId: RUN_ID,
+      type: 'dom-tree',
+      tree: tree
+    }, '*');
   }
 
   // Create overlay UI inside iframe (non-intrusive fixed boxes)
   var overlayStyle = document.createElement('style');
   overlayStyle.setAttribute('data-treks-internal', 'true');
   overlayStyle.textContent = [
-    '[data-treks-visual-active="true"] [data-treks-path] { cursor: grab !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-visual-active="true"]:not([data-treks-tool-mode="text"]):not([data-treks-tool-mode="resize"]) [data-treks-path], html:not(.treks-iframe-cursor)[data-treks-visual-active="true"]:not([data-treks-tool-mode="text"]):not([data-treks-tool-mode="resize"]) [data-treks-drag-handle="true"] { cursor: grab !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-visual-active="true"][data-treks-tool-mode="text"] [data-treks-path] { cursor: default !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-visual-active="true"][data-treks-tool-mode="resize"] [data-treks-path] { cursor: crosshair !important; }',
+    'html[data-treks-show-outlines="true"] [data-treks-path] { outline: 1px dashed rgba(56, 189, 248, 0.55) !important; outline-offset: -1px !important; }',
     '[data-treks-visual-active="true"] [data-treks-selected="true"] { touch-action: none !important; }',
-    '[data-treks-visual-dragging="true"], [data-treks-visual-dragging="true"] * { user-select: none !important; -webkit-user-select: none !important; cursor: grabbing !important; }',
-    '[data-treks-visual-editing="true"] { outline: 2px solid #0ea5e9 !important; outline-offset: 2px !important; cursor: text !important; user-select: text !important; -webkit-user-select: text !important; }',
+    '[data-treks-visual-dragging="true"], [data-treks-visual-dragging="true"] * { user-select: none !important; -webkit-user-select: none !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-visual-dragging="true"], html:not(.treks-iframe-cursor)[data-treks-visual-dragging="true"] * { cursor: grabbing !important; }',
+    '[data-treks-visual-resizing="true"], [data-treks-visual-resizing="true"] * { user-select: none !important; -webkit-user-select: none !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-resize-dir="e"], html:not(.treks-iframe-cursor)[data-treks-resize-dir="e"] *, html:not(.treks-iframe-cursor)[data-treks-resize-dir="w"], html:not(.treks-iframe-cursor)[data-treks-resize-dir="w"] * { cursor: ew-resize !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-resize-dir="s"], html:not(.treks-iframe-cursor)[data-treks-resize-dir="s"] *, html:not(.treks-iframe-cursor)[data-treks-resize-dir="n"], html:not(.treks-iframe-cursor)[data-treks-resize-dir="n"] * { cursor: ns-resize !important; }',
+    'html:not(.treks-iframe-cursor)[data-treks-resize-dir="se"], html:not(.treks-iframe-cursor)[data-treks-resize-dir="se"] * { cursor: nwse-resize !important; }',
+    '[data-treks-visual-editing="true"] { outline: 2px solid #0ea5e9 !important; outline-offset: 2px !important; user-select: text !important; -webkit-user-select: text !important; }',
+    'html:not(.treks-iframe-cursor) [data-treks-visual-editing="true"] { cursor: text !important; }',
   ].join('\\n');
   document.head.appendChild(overlayStyle);
 
@@ -1553,20 +1833,42 @@ export function buildVisualEditOverlayScript(
   dragHandle.setAttribute('data-treks-drag-handle', 'true');
   dragHandle.setAttribute('aria-label', 'Segure e arraste para mover');
   dragHandle.textContent = ':: Mover';
-  dragHandle.style.cssText = 'position:fixed;z-index:2147483647;display:none;align-items:center;gap:4px;background:#2563eb;color:#fff;border:1px solid rgba(255,255,255,0.4);font:600 11px/1 system-ui,sans-serif;padding:4px 8px;border-radius:6px;white-space:nowrap;cursor:grab;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,0.22);user-select:none;-webkit-user-select:none;';
+  dragHandle.style.cssText = 'position:fixed;z-index:2147483647;display:none;align-items:center;gap:4px;background:#2563eb;color:#fff;border:1px solid rgba(255,255,255,0.4);font:600 11px/1 system-ui,sans-serif;padding:4px 8px;border-radius:6px;white-space:nowrap;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,0.22);user-select:none;-webkit-user-select:none;';
 
   var dragCoordsTag = document.createElement('div');
   dragCoordsTag.setAttribute('data-treks-internal', 'true');
   dragCoordsTag.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#0f172a;color:#f8fafc;font:600 11px/1.2 ui-monospace,SFMono-Regular,monospace;padding:3px 7px;border-radius:5px;white-space:nowrap;display:none;box-shadow:0 2px 8px rgba(0,0,0,0.25);';
 
+  function makeResizeBar(dir, cursor, label) {
+    var bar = document.createElement('div');
+    bar.setAttribute('data-treks-internal', 'true');
+    bar.setAttribute('data-treks-resize-handle', dir);
+    bar.setAttribute('title', label);
+    bar.style.cssText = 'position:fixed;z-index:2147483647;display:none;background:#2563eb;border:1.5px solid #fff;border-radius:999px;box-shadow:0 1px 6px rgba(0,0,0,0.28);touch-action:none;box-sizing:border-box;cursor:' + cursor + ';';
+    return bar;
+  }
+
+  var resizeHandleN = makeResizeBar('n', 'ns-resize', 'Arrastar para ajustar altura');
+  var resizeHandleS = makeResizeBar('s', 'ns-resize', 'Arrastar para ajustar altura');
+  var resizeHandleE = makeResizeBar('e', 'ew-resize', 'Arrastar para ajustar largura');
+  var resizeHandleW = makeResizeBar('w', 'ew-resize', 'Arrastar para ajustar largura');
+  var resizeHandleSE = makeResizeBar('se', 'nwse-resize', 'Arrastar para ajustar largura e altura');
+
   var dragState = null;
+  var resizeState = null;
   var suppressNextClickUntil = 0;
 
   document.documentElement.setAttribute('data-treks-visual-active', 'true');
+  document.documentElement.setAttribute('data-treks-tool-mode', toolMode);
   document.body.appendChild(hoverBox);
   document.body.appendChild(hoverTag);
   document.body.appendChild(selectBox);
   document.body.appendChild(dragHandle);
+  document.body.appendChild(resizeHandleN);
+  document.body.appendChild(resizeHandleS);
+  document.body.appendChild(resizeHandleE);
+  document.body.appendChild(resizeHandleW);
+  document.body.appendChild(resizeHandleSE);
   document.body.appendChild(dragCoordsTag);
 
   function markSelectedAttr(targetEl) {
@@ -1599,23 +1901,85 @@ export function buildVisualEditOverlayScript(
     return r;
   }
 
+  function hideResizeHandles() {
+    resizeHandleN.style.display = 'none';
+    resizeHandleS.style.display = 'none';
+    resizeHandleE.style.display = 'none';
+    resizeHandleW.style.display = 'none';
+    resizeHandleSE.style.display = 'none';
+  }
+
+  function positionResizeHandles(rect) {
+    if (!rect || rect.width < 4 || rect.height < 4) {
+      hideResizeHandles();
+      return;
+    }
+    var hBarW = Math.min(34, Math.max(14, rect.width * 0.4));
+    var vBarH = Math.min(34, Math.max(14, rect.height * 0.4));
+
+    resizeHandleN.style.display = 'block';
+    resizeHandleN.style.width = hBarW + 'px';
+    resizeHandleN.style.height = '7px';
+    resizeHandleN.style.left = (rect.left + rect.width / 2 - hBarW / 2) + 'px';
+    resizeHandleN.style.top = (rect.top - 3.5) + 'px';
+
+    resizeHandleS.style.display = 'block';
+    resizeHandleS.style.width = hBarW + 'px';
+    resizeHandleS.style.height = '7px';
+    resizeHandleS.style.left = (rect.left + rect.width / 2 - hBarW / 2) + 'px';
+    resizeHandleS.style.top = (rect.top + rect.height - 3.5) + 'px';
+
+    resizeHandleE.style.display = 'block';
+    resizeHandleE.style.width = '7px';
+    resizeHandleE.style.height = vBarH + 'px';
+    resizeHandleE.style.left = (rect.left + rect.width - 3.5) + 'px';
+    resizeHandleE.style.top = (rect.top + rect.height / 2 - vBarH / 2) + 'px';
+
+    resizeHandleW.style.display = 'block';
+    resizeHandleW.style.width = '7px';
+    resizeHandleW.style.height = vBarH + 'px';
+    resizeHandleW.style.left = (rect.left - 3.5) + 'px';
+    resizeHandleW.style.top = (rect.top + rect.height / 2 - vBarH / 2) + 'px';
+
+    resizeHandleSE.style.display = 'block';
+    resizeHandleSE.style.width = '12px';
+    resizeHandleSE.style.height = '12px';
+    resizeHandleSE.style.left = (rect.left + rect.width - 6) + 'px';
+    resizeHandleSE.style.top = (rect.top + rect.height - 6) + 'px';
+  }
+
   function refreshBoxes() {
     var sel = selectedPath ? findElementByPath(selectedPath) : null;
     markSelectedAttr(sel);
     if (sel && !editingEl && !paused) {
       var rect = positionBox(selectBox, sel);
-      if (rect && sel !== document.body && !dragState) {
-        dragHandle.style.display = 'inline-flex';
-        var handleLeft = Math.max(4, Math.min(window.innerWidth - 76, rect.left));
-        var handleTop = rect.top > 28 ? rect.top - 25 : Math.min(window.innerHeight - 28, rect.top + 4);
-        dragHandle.style.left = handleLeft + 'px';
-        dragHandle.style.top = handleTop + 'px';
+      if (rect && sel !== document.body && !dragState && !resizeState) {
+        if (toolMode === 'move') {
+          dragHandle.style.display = 'inline-flex';
+          var handleLeft = Math.max(4, Math.min(window.innerWidth - 76, rect.left));
+          var handleTop = rect.top > 28 ? rect.top - 25 : Math.min(window.innerHeight - 28, rect.top + 4);
+          dragHandle.style.left = handleLeft + 'px';
+          dragHandle.style.top = handleTop + 'px';
+          hideResizeHandles();
+        } else if (toolMode === 'resize') {
+          dragHandle.style.display = 'none';
+          positionResizeHandles(rect);
+        } else {
+          dragHandle.style.display = 'none';
+          hideResizeHandles();
+        }
       } else {
         dragHandle.style.display = 'none';
+        if (resizeState && rect && sel !== document.body) {
+          positionResizeHandles(rect);
+        } else {
+          hideResizeHandles();
+        }
       }
     } else {
       selectBox.style.display = 'none';
       dragHandle.style.display = 'none';
+      hideResizeHandles();
     }
   }
 
@@ -1642,7 +2006,7 @@ export function buildVisualEditOverlayScript(
     refreshBoxes();
   }
 
-  function startInlineEditing(el) {
+  function startInlineEditing(el, clickX, clickY) {
     if (!el || el === document.body) return;
     var snap = buildSnapshot(el);
     if (!snap || snap.isVoid || snap.hasChildElements) return;
@@ -1651,16 +2015,39 @@ export function buildVisualEditOverlayScript(
     el.setAttribute('contenteditable', 'true');
     el.setAttribute('data-treks-visual-editing', 'true');
     el.focus();
+    if (typeof clickX === 'number' && typeof clickY === 'number') {
+      try {
+        var sel = window.getSelection();
+        if (sel) {
+          var range = null;
+          if (document.caretRangeFromPoint) {
+            range = document.caretRangeFromPoint(clickX, clickY);
+          } else if (document.caretPositionFromPoint) {
+            var pos = document.caretPositionFromPoint(clickX, clickY);
+            if (pos && pos.offsetNode) {
+              range = document.createRange();
+              range.setStart(pos.offsetNode, pos.offset);
+              range.collapse(true);
+            }
+          }
+          if (range && el.contains(range.startContainer)) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
+      } catch (_) {}
+    }
     selectBox.style.display = 'none';
     dragHandle.style.display = 'none';
+    hideResizeHandles();
   }
 
-  function updateDragCoords(el, x, y) {
+  function updateDragCoords(el, x, y, customText) {
     if (!el) return;
     var r = el.getBoundingClientRect();
-    dragCoordsTag.textContent = 'X: ' + x + 'px · Y: ' + y + 'px';
+    dragCoordsTag.textContent = customText || ('X: ' + x + 'px · Y: ' + y + 'px');
     dragCoordsTag.style.display = 'block';
-    dragCoordsTag.style.left = Math.max(4, Math.min(window.innerWidth - 130, r.left)) + 'px';
+    dragCoordsTag.style.left = Math.max(4, Math.min(window.innerWidth - 140, r.left)) + 'px';
     dragCoordsTag.style.top = (r.top > 28 ? r.top - 26 : Math.min(window.innerHeight - 28, r.bottom + 6)) + 'px';
   }
 
@@ -1701,6 +2088,33 @@ export function buildVisualEditOverlayScript(
     }
   }
 
+  function startResizeCandidate(el, dir, clientX, clientY, pointerId) {
+    if (paused || editingEl || !el || el === document.body) return;
+    var rect = el.getBoundingClientRect();
+    var cs = window.getComputedStyle(el);
+    resizeState = {
+      el: el,
+      path: getPathForEl(el),
+      dir: dir,
+      pointerId: pointerId,
+      startX: clientX,
+      startY: clientY,
+      startWidth: Math.max(12, Math.round(rect.width)),
+      startHeight: Math.max(12, Math.round(rect.height)),
+      lastWidth: Math.max(12, Math.round(rect.width)),
+      lastHeight: Math.max(12, Math.round(rect.height)),
+      changedWidth: false,
+      changedHeight: false,
+      originalDisplay: cs.display
+    };
+    document.documentElement.setAttribute('data-treks-visual-resizing', 'true');
+    document.documentElement.setAttribute('data-treks-resize-dir', dir);
+    try { document.documentElement.setPointerCapture(pointerId); } catch (_) {}
+    hoverBox.style.display = 'none';
+    hoverTag.style.display = 'none';
+    updateDragCoords(el, 0, 0, resizeState.lastWidth + ' × ' + resizeState.lastHeight + ' px');
+  }
+
   document.addEventListener('dragstart', function (e) {
     if (!paused && !editingEl) {
       e.preventDefault();
@@ -1710,6 +2124,18 @@ export function buildVisualEditOverlayScript(
   document.addEventListener('pointerdown', function (e) {
     if (paused || editingEl) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    var rHandle = e.target && e.target.closest ? e.target.closest('[data-treks-resize-handle]') : null;
+    if (rHandle) {
+      var rSel = selectedPath ? findElementByPath(selectedPath) : null;
+      var dir = rHandle.getAttribute('data-treks-resize-handle');
+      if (rSel && rSel !== document.body && dir) {
+        e.preventDefault();
+        e.stopPropagation();
+        startResizeCandidate(rSel, dir, e.clientX, e.clientY, e.pointerId);
+      }
+      return;
+    }
 
     if (e.target && e.target.closest && e.target.closest('[data-treks-drag-handle="true"]')) {
       var sel = selectedPath ? findElementByPath(selectedPath) : null;
@@ -1721,6 +2147,8 @@ export function buildVisualEditOverlayScript(
       return;
     }
 
+    if (toolMode !== 'move') return;
+
     var target = resolveEditableTarget(e.target);
     if (!target || target === document.body) return;
 
@@ -1730,6 +2158,45 @@ export function buildVisualEditOverlayScript(
   }, true);
 
   window.addEventListener('pointermove', function (e) {
+    if (resizeState && resizeState.pointerId === e.pointerId) {
+      e.preventDefault();
+      var rdx = e.clientX - resizeState.startX;
+      var rdy = e.clientY - resizeState.startY;
+      var nextW = resizeState.startWidth;
+      var nextH = resizeState.startHeight;
+      var dir = resizeState.dir;
+
+      if (dir === 'e' || dir === 'se') {
+        nextW = Math.max(16, Math.round(resizeState.startWidth + rdx));
+        resizeState.changedWidth = true;
+      } else if (dir === 'w') {
+        nextW = Math.max(16, Math.round(resizeState.startWidth - rdx));
+        resizeState.changedWidth = true;
+      }
+      if (dir === 's' || dir === 'se') {
+        nextH = Math.max(16, Math.round(resizeState.startHeight + rdy));
+        resizeState.changedHeight = true;
+      } else if (dir === 'n') {
+        nextH = Math.max(16, Math.round(resizeState.startHeight - rdy));
+        resizeState.changedHeight = true;
+      }
+
+      resizeState.lastWidth = nextW;
+      resizeState.lastHeight = nextH;
+      if (resizeState.originalDisplay === 'inline') {
+        resizeState.el.style.setProperty('display', 'inline-block');
+      }
+      if (resizeState.changedWidth) {
+        resizeState.el.style.setProperty('width', nextW + 'px');
+      }
+      if (resizeState.changedHeight) {
+        resizeState.el.style.setProperty('height', nextH + 'px');
+      }
+      refreshBoxes();
+      updateDragCoords(resizeState.el, 0, 0, nextW + ' × ' + nextH + ' px');
+      return;
+    }
+
     if (!dragState || dragState.pointerId !== e.pointerId) return;
     var dx = e.clientX - dragState.startX;
     var dy = e.clientY - dragState.startY;
@@ -1766,7 +2233,36 @@ export function buildVisualEditOverlayScript(
     updateDragCoords(dragState.el, nextLeft, nextTop);
   }, true);
 
+  function finishResize(e) {
+    if (!resizeState || (e && typeof e.pointerId === 'number' && resizeState.pointerId !== e.pointerId)) return;
+    var fin = resizeState;
+    resizeState = null;
+    document.documentElement.removeAttribute('data-treks-visual-resizing');
+    document.documentElement.removeAttribute('data-treks-resize-dir');
+    try { document.documentElement.releasePointerCapture(fin.pointerId); } catch (_) {}
+    dragCoordsTag.style.display = 'none';
+
+    if (fin.changedWidth || fin.changedHeight) {
+      suppressNextClickUntil = Date.now() + 260;
+      var styles = {};
+      if (fin.originalDisplay === 'inline') styles.display = 'inline-block';
+      if (fin.changedWidth) styles.width = fin.lastWidth + 'px';
+      if (fin.changedHeight) styles.height = fin.lastHeight + 'px';
+      refreshBoxes();
+      var snap = buildSnapshot(fin.el);
+      window.parent.postMessage({
+        source: 'traco-visual',
+        runId: RUN_ID,
+        type: 'style-commit',
+        path: fin.path,
+        styles: styles,
+        snapshot: snap
+      }, '*');
+    }
+  }
+
   function finishDrag(e) {
+    finishResize(e);
     if (!dragState || (e && typeof e.pointerId === 'number' && dragState.pointerId !== e.pointerId)) return;
     var finished = dragState;
     dragState = null;
@@ -1805,7 +2301,7 @@ export function buildVisualEditOverlayScript(
   window.addEventListener('blur', function () { finishDrag(null); });
 
   document.addEventListener('mouseover', function (e) {
-    if (paused || editingEl || (dragState && dragState.active)) return;
+    if (paused || editingEl || (dragState && dragState.active) || resizeState) return;
     var target = resolveEditableTarget(e.target);
     if (!target || getPathForEl(target) === selectedPath) {
       hoverBox.style.display = 'none';
@@ -1837,7 +2333,12 @@ export function buildVisualEditOverlayScript(
       e.stopImmediatePropagation();
       return;
     }
-    if (e.target && e.target.closest && e.target.closest('[data-treks-drag-handle="true"]')) {
+    if (
+      e.target &&
+      e.target.closest &&
+      (e.target.closest('[data-treks-drag-handle="true"]') ||
+        e.target.closest('[data-treks-resize-handle]'))
+    ) {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -1851,12 +2352,22 @@ export function buildVisualEditOverlayScript(
     e.stopImmediatePropagation();
     stopInlineEditing();
     var target = resolveEditableTarget(e.target);
-    if (target) emitSelect(target);
+    if (target) {
+      emitSelect(target);
+      if (toolMode === 'text' && target !== document.body) {
+        startInlineEditing(target, e.clientX, e.clientY);
+      }
+    }
   }, true);
 
   document.addEventListener('dblclick', function (e) {
     if (paused) return;
-    if (e.target && e.target.closest && e.target.closest('[data-treks-drag-handle="true"]')) {
+    if (
+      e.target &&
+      e.target.closest &&
+      (e.target.closest('[data-treks-drag-handle="true"]') ||
+        e.target.closest('[data-treks-resize-handle]'))
+    ) {
       e.preventDefault();
       return;
     }
@@ -1866,7 +2377,7 @@ export function buildVisualEditOverlayScript(
     e.stopPropagation();
     e.stopImmediatePropagation();
     emitSelect(target);
-    startInlineEditing(target);
+    startInlineEditing(target, e.clientX, e.clientY);
   }, true);
 
   document.addEventListener('input', function (e) {
@@ -1882,20 +2393,71 @@ export function buildVisualEditOverlayScript(
   }, true);
 
   document.addEventListener('keydown', function (e) {
-    if (!editingEl) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      var current = editingEl;
-      stopInlineEditing();
-      emitSelect(current);
+    if (editingEl) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        var current = editingEl;
+        stopInlineEditing();
+        emitSelect(current);
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        var cur = editingEl;
+        stopInlineEditing();
+        emitSelect(cur);
+      }
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      var cur = editingEl;
-      stopInlineEditing();
-      emitSelect(cur);
+
+    var target = e.target;
+    var tag = target && target.tagName ? target.tagName.toUpperCase() : '';
+    var isTypingField =
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      Boolean(target && target.isContentEditable);
+    if (isTypingField) return;
+
+    var mod = e.ctrlKey || e.metaKey;
+    var key = (e.key || '').toLowerCase();
+    var action = '';
+
+    if (e.key === 'Escape') {
+      action = 'escape';
+    } else if (mod && key === 'z' && !e.shiftKey) {
+      action = 'undo';
+    } else if ((mod && key === 'z' && e.shiftKey) || (mod && key === 'y')) {
+      action = 'redo';
+    } else if (!paused) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && !e.altKey) {
+        action = 'delete';
+      } else if (mod && !e.altKey && !e.shiftKey && key === 'd') {
+        action = 'duplicate';
+      } else if (mod && !e.altKey && !e.shiftKey && key === 'e') {
+        action = 'inline-edit';
+      } else if (e.altKey && !mod && e.key === 'ArrowUp') {
+        action = 'move-up';
+      } else if (e.altKey && !mod && e.key === 'ArrowDown') {
+        action = 'move-down';
+      } else if (!mod && !e.altKey && !e.shiftKey && key === 'v') {
+        action = 'tool-move';
+      } else if (!mod && !e.altKey && !e.shiftKey && key === 'w') {
+        action = 'tool-text';
+      } else if (!mod && !e.altKey && !e.shiftKey && key === 's') {
+        action = 'tool-resize';
+      }
     }
+
+    if (!action) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.parent.postMessage({
+      source: 'traco-visual',
+      runId: RUN_ID,
+      type: 'shortcut',
+      action: action
+    }, '*');
   }, true);
 
   document.addEventListener('blur', function (e) {
@@ -1918,7 +2480,10 @@ export function buildVisualEditOverlayScript(
     if (msg.type === 'set-paused') {
       paused = Boolean(msg.paused);
       dragState = null;
+      resizeState = null;
       document.documentElement.removeAttribute('data-treks-visual-dragging');
+      document.documentElement.removeAttribute('data-treks-visual-resizing');
+      document.documentElement.removeAttribute('data-treks-resize-dir');
       dragCoordsTag.style.display = 'none';
       if (paused) {
         stopInlineEditing();
@@ -1928,10 +2493,27 @@ export function buildVisualEditOverlayScript(
         hoverTag.style.display = 'none';
         selectBox.style.display = 'none';
         dragHandle.style.display = 'none';
+        hideResizeHandles();
       } else {
         document.documentElement.setAttribute('data-treks-visual-active', 'true');
+        document.documentElement.setAttribute('data-treks-tool-mode', toolMode);
         refreshBoxes();
       }
+      return;
+    }
+
+    if (msg.type === 'set-tool-mode') {
+      var nextMode = msg.mode === 'text' || msg.mode === 'resize' ? msg.mode : 'move';
+      toolMode = nextMode;
+      dragState = null;
+      resizeState = null;
+      document.documentElement.removeAttribute('data-treks-visual-dragging');
+      document.documentElement.removeAttribute('data-treks-visual-resizing');
+      document.documentElement.removeAttribute('data-treks-resize-dir');
+      document.documentElement.setAttribute('data-treks-tool-mode', toolMode);
+      dragCoordsTag.style.display = 'none';
+      if (toolMode !== 'text') stopInlineEditing();
+      refreshBoxes();
       return;
     }
 
@@ -1941,6 +2523,7 @@ export function buildVisualEditOverlayScript(
       markSelectedAttr(null);
       selectBox.style.display = 'none';
       dragHandle.style.display = 'none';
+      hideResizeHandles();
       return;
     }
 
@@ -1957,6 +2540,20 @@ export function buildVisualEditOverlayScript(
         emitSelect(targetToEdit);
         startInlineEditing(targetToEdit);
       }
+      return;
+    }
+
+    if (msg.type === 'set-show-outlines') {
+      if (msg.show) {
+        document.documentElement.setAttribute('data-treks-show-outlines', 'true');
+      } else {
+        document.documentElement.removeAttribute('data-treks-show-outlines');
+      }
+      return;
+    }
+
+    if (msg.type === 'request-dom-tree') {
+      emitDomTree();
       return;
     }
 
@@ -1978,6 +2575,18 @@ export function buildVisualEditOverlayScript(
           el.removeAttribute(patch.attr.name);
         } else {
           el.setAttribute(patch.attr.name, patch.attr.value);
+        }
+      }
+
+      if (patch.rawAttr && el !== document.body) {
+        var rName = String(patch.rawAttr.name || '').trim();
+        if (rName && !/^on/i.test(rName) && rName !== 'data-treks-path' && rName !== 'style') {
+          if (patch.rawAttr.value === null) {
+            el.removeAttribute(rName);
+          } else {
+            el.setAttribute(rName, patch.rawAttr.value);
+          }
+          emitDomTree();
         }
       }
 
@@ -2007,12 +2616,13 @@ export function buildVisualEditOverlayScript(
     }
   });
 
-  if (INITIAL_PATH) {
-    window.setTimeout(function () {
+  window.setTimeout(function () {
+    emitDomTree();
+    if (INITIAL_PATH) {
       var initialEl = findElementByPath(INITIAL_PATH);
       if (initialEl) emitSelect(initialEl);
-    }, 30);
-  }
+    }
+  }, 40);
 })();
 `;
 }

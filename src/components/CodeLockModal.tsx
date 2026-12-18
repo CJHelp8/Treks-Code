@@ -140,7 +140,7 @@ export function CodeLockModal({
       aria-label={mode === 'lock' ? 'Trancar código' : 'Abrir cadeado do código'}
     >
       <div
-        className={`fixed inset-0 bg-neutral-950/35 dark:bg-black/65 ${
+        className={`treks-glass-backdrop fixed inset-0 ${
           isClosing ? 'anim-backdrop-out' : 'anim-backdrop-in'
         }`}
         onClick={() => {
@@ -150,7 +150,7 @@ export function CodeLockModal({
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className={`relative z-10 w-full max-w-sm bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-xl p-5 sm:p-6 shadow-lg ${
+        className={`treks-glass-surface relative z-10 w-full max-w-sm border rounded-2xl p-5 sm:p-6 ${
           isClosing ? 'anim-modal-out' : 'anim-modal-in'
         }`}
       >

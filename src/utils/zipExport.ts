@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import {WebTab} from '../types/snippet';
 import {translatePortugueseCode} from './portugueseCode';
+import {buildCompiledScriptTags} from './runner';
 
 interface BuildProjectZipOptions {
   title: string;
@@ -8,6 +9,8 @@ interface BuildProjectZipOptions {
   html: string;
   css: string;
   js: string;
+  ts?: string;
+  react?: string;
   portugueseMode?: boolean;
 }
 
@@ -19,13 +22,23 @@ function buildLinkedIndexHtml(
   title: string,
   htmlCode: string,
   includeCss: boolean,
-  includeJs: boolean
+  includeJs: boolean,
+  tsCode: string,
+  reactCode: string
 ): string {
   const safeTitle = escapeHtmlTitle(title);
   const isFullDocument = /<!doctype\s+html|<html[\s>]/i.test(htmlCode);
+  const {importMapTag, bodyScriptTags} = buildCompiledScriptTags(tsCode, reactCode, false);
 
   if (isFullDocument) {
     let result = htmlCode;
+    if (importMapTag) {
+      if (/<head[^>]*>/i.test(result)) {
+        result = result.replace(/(<head[^>]*>)/i, `$1${importMapTag}`);
+      } else {
+        result = `${importMapTag}\n${result}`;
+      }
+    }
     if (includeCss && !/href=["'](?:\.\/)?style\.css["']/i.test(result)) {
       if (/<\/head>/i.test(result)) {
         result = result.replace(
@@ -36,14 +49,12 @@ function buildLinkedIndexHtml(
         result = `<link rel="stylesheet" href="style.css" />\n${result}`;
       }
     }
-    if (includeJs && !/src=["'](?:\.\/)?script\.js["']/i.test(result)) {
+    const extraScripts = `${includeJs && !/src=["'](?:\.\/)?script\.js["']/i.test(result) ? '  <script src="script.js"></script>\n' : ''}${bodyScriptTags ? `${bodyScriptTags}\n` : ''}`;
+    if (extraScripts) {
       if (/<\/body>/i.test(result)) {
-        result = result.replace(
-          /<\/body>/i,
-          '  <script src="script.js"></script>\n</body>'
-        );
+        result = result.replace(/<\/body>/i, `${extraScripts}</body>`);
       } else {
-        result = `${result}\n<script src="script.js"></script>`;
+        result = `${result}\n${extraScripts}`;
       }
     }
     return result;
@@ -64,10 +75,10 @@ function buildLinkedIndexHtml(
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
-${headLines.join('\n')}
+${headLines.join('\n')}${importMapTag}
 </head>
 <body>
-${bodyContent}${scriptLine}</body>
+${bodyContent}${scriptLine}${bodyScriptTags ? `${bodyScriptTags}\n` : ''}</body>
 </html>
 `;
 }
@@ -78,19 +89,32 @@ export async function buildProjectZipBlob({
   html,
   css,
   js,
+  ts = '',
+  react = '',
   portugueseMode = false,
 }: BuildProjectZipOptions): Promise<Blob> {
   const resolved = portugueseMode ? translatePortugueseCode(html, css, js) : {html, css, js};
   const includeHtml = webTabs.includes('html');
   const includeCss = webTabs.includes('css');
   const includeJs = webTabs.includes('js');
+  const includeTs = webTabs.includes('ts');
+  const includeReact = webTabs.includes('react');
+  const activeTs = includeTs ? ts : '';
+  const activeReact = includeReact ? react : '';
 
   const zip = new JSZip();
 
-  if (includeHtml) {
+  if (includeHtml || includeTs || includeReact) {
     zip.file(
       'index.html',
-      buildLinkedIndexHtml(title, resolved.html, includeCss, includeJs)
+      buildLinkedIndexHtml(
+        title,
+        includeHtml ? resolved.html : '',
+        includeCss,
+        includeJs,
+        activeTs,
+        activeReact
+      )
     );
   }
   if (includeCss) {
@@ -98,6 +122,12 @@ export async function buildProjectZipBlob({
   }
   if (includeJs) {
     zip.file('script.js', resolved.js);
+  }
+  if (includeTs) {
+    zip.file('script.ts', activeTs);
+  }
+  if (includeReact) {
+    zip.file('App.tsx', activeReact);
   }
 
   return zip.generateAsync({

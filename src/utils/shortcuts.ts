@@ -4,7 +4,7 @@ export interface ShortcutActionMeta {
   id: ShortcutActionId;
   label: string;
   description: string;
-  group: 'project' | 'view' | 'editor';
+  group: 'project' | 'ai' | 'view' | 'editor';
 }
 
 export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
@@ -27,15 +27,15 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
     group: 'project',
   },
   {
-    id: 'openSaved',
-    label: 'Códigos salvos',
-    description: 'Abre ou fecha a lista de códigos salvos',
+    id: 'exportHtml',
+    label: 'Exportar arquivo HTML',
+    description: 'Baixa o projeto atual como página HTML única',
     group: 'project',
   },
   {
-    id: 'openDictionary',
-    label: 'Dicionário PT ↔ EN',
-    description: 'Abre o guia de termos em português e inglês',
+    id: 'openSaved',
+    label: 'Códigos salvos',
+    description: 'Abre ou fecha a lista de códigos salvos',
     group: 'project',
   },
   {
@@ -45,9 +45,99 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
     group: 'project',
   },
   {
+    id: 'openShortcuts',
+    label: 'Atalhos de teclado',
+    description: 'Abre a lista completa de atalhos do teclado',
+    group: 'project',
+  },
+  {
+    id: 'toggleAi',
+    label: 'Abrir ou fechar Treks AI',
+    description: 'Abre ou oculta o painel lateral do Treks AI',
+    group: 'ai',
+  },
+  {
+    id: 'toggleAiEditMode',
+    label: 'Treks AI: Editar código / Conversar',
+    description: 'Alterna entre editar o código diretamente ou apenas conversar',
+    group: 'ai',
+  },
+  {
+    id: 'toggleAiVoiceRecord',
+    label: 'Treks AI: Gravar áudio por voz',
+    description: 'Abre o Treks AI e inicia ou para a gravação de áudio',
+    group: 'ai',
+  },
+  {
+    id: 'clearAiChat',
+    label: 'Treks AI: Limpar conversa',
+    description: 'Limpa as mensagens atuais da conversa com o Treks AI',
+    group: 'ai',
+  },
+  {
+    id: 'toggleAiFloating',
+    label: 'Scott: Janela flutuante / acoplar',
+    description: 'Destaca o Scott em janela flutuante ou acopla na lateral',
+    group: 'ai',
+  },
+  {
+    id: 'toggleAiMinimize',
+    label: 'Scott: Minimizar / expandir janela',
+    description: 'Recolhe ou expande a janela flutuante do Scott',
+    group: 'ai',
+  },
+  {
+    id: 'aiSizeMin',
+    label: 'Scott: Tamanho mínimo (280×280)',
+    description: 'Reduz a janela flutuante para o modo compacto 280×280',
+    group: 'ai',
+  },
+  {
+    id: 'aiSizeDefault',
+    label: 'Scott: Tamanho padrão (370×540)',
+    description: 'Restaura a janela flutuante do Scott para o tamanho padrão',
+    group: 'ai',
+  },
+  {
+    id: 'aiSizeWide',
+    label: 'Scott: Tamanho amplo (480×660)',
+    description: 'Expande a janela flutuante do Scott para melhor leitura',
+    group: 'ai',
+  },
+  {
+    id: 'aiSnapLeft',
+    label: 'Scott: Encostar à esquerda',
+    description: 'Move a janela flutuante do Scott para a borda esquerda',
+    group: 'ai',
+  },
+  {
+    id: 'aiSnapRight',
+    label: 'Scott: Encostar à direita',
+    description: 'Move a janela flutuante do Scott para a borda direita',
+    group: 'ai',
+  },
+  {
     id: 'toggleSplitPreview',
     label: 'Tela dividida (visualização ao lado)',
     description: 'Mostra ou oculta a visualização ao lado do código',
+    group: 'view',
+  },
+  {
+    id: 'toggleTripleLayout',
+    label: 'Tela tripla (código, visualização e IA)',
+    description: 'Abre ou fecha o modo com código, visualização e Scott lado a lado',
+    group: 'view',
+  },
+  {
+    id: 'toggleConsole',
+    label: 'Abrir ou fechar Console',
+    description: 'Mostra ou oculta o console de mensagens da visualização',
+    group: 'view',
+  },
+  {
+    id: 'dismissRuntimeError',
+    label: 'Dispensar barra vermelha de erro',
+    description: 'Fecha a barra superior de erro de execução na visualização',
     group: 'view',
   },
   {
@@ -67,6 +157,48 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
     label: 'Alternar tema claro/escuro',
     description: 'Troca entre o modo claro e o modo escuro',
     group: 'view',
+  },
+  {
+    id: 'tabHtml',
+    label: 'Ir para aba HTML (ou tecla 1 fora do texto)',
+    description: 'Seleciona ou ativa a aba HTML diretamente',
+    group: 'editor',
+  },
+  {
+    id: 'tabCss',
+    label: 'Ir para aba CSS (ou tecla 2 fora do texto)',
+    description: 'Seleciona ou ativa a aba CSS diretamente',
+    group: 'editor',
+  },
+  {
+    id: 'tabJs',
+    label: 'Ir para aba JavaScript (ou tecla 3 fora do texto)',
+    description: 'Seleciona ou ativa a aba JavaScript diretamente',
+    group: 'editor',
+  },
+  {
+    id: 'tabTs',
+    label: 'Ir para aba TypeScript (ou tecla 4 fora do texto)',
+    description: 'Seleciona ou ativa a aba TypeScript diretamente',
+    group: 'editor',
+  },
+  {
+    id: 'tabReact',
+    label: 'Ir para aba React (ou tecla 5 fora do texto)',
+    description: 'Seleciona ou ativa a aba React para UI e animações fluidas',
+    group: 'editor',
+  },
+  {
+    id: 'nextTab',
+    label: 'Próxima aba de código',
+    description: 'Avança para a próxima aba de linguagem ativa',
+    group: 'editor',
+  },
+  {
+    id: 'prevTab',
+    label: 'Aba anterior de código',
+    description: 'Volta para a aba de linguagem ativa anterior',
+    group: 'editor',
   },
   {
     id: 'formatCode',
@@ -117,13 +249,35 @@ export function getDefaultShortcuts(): ShortcutMap {
     newDraft: {key: 'n', ctrl: false, alt: true, shift: true, meta: false},
     save: {key: 's', ctrl: !mac, alt: false, shift: false, meta: mac},
     run: {key: 'enter', ctrl: !mac, alt: false, shift: false, meta: mac},
+    exportHtml: {key: 'x', ctrl: false, alt: true, shift: true, meta: false},
     openSaved: {key: 'o', ctrl: !mac, alt: false, shift: true, meta: mac},
-    openDictionary: {key: 'd', ctrl: false, alt: true, shift: true, meta: false},
     openSettings: {key: ',', ctrl: !mac, alt: false, shift: false, meta: mac},
+    openShortcuts: {key: '/', ctrl: !mac, alt: false, shift: false, meta: mac},
+    toggleAi: {key: 'i', ctrl: !mac, alt: false, shift: false, meta: mac},
+    toggleAiEditMode: {key: 'e', ctrl: false, alt: true, shift: true, meta: false},
+    toggleAiVoiceRecord: {key: 'm', ctrl: false, alt: true, shift: true, meta: false},
+    clearAiChat: {key: 'backspace', ctrl: false, alt: true, shift: true, meta: false},
+    toggleAiFloating: {key: 'w', ctrl: false, alt: true, shift: true, meta: false},
+    toggleAiMinimize: {key: 'arrowdown', ctrl: false, alt: true, shift: true, meta: false},
+    aiSizeMin: {key: '1', ctrl: false, alt: true, shift: true, meta: false},
+    aiSizeDefault: {key: '2', ctrl: false, alt: true, shift: true, meta: false},
+    aiSizeWide: {key: '4', ctrl: false, alt: true, shift: true, meta: false},
+    aiSnapLeft: {key: '[', ctrl: false, alt: true, shift: true, meta: false},
+    aiSnapRight: {key: ']', ctrl: false, alt: true, shift: true, meta: false},
     toggleSplitPreview: {key: '\\', ctrl: !mac, alt: false, shift: false, meta: mac},
+    toggleTripleLayout: {key: '3', ctrl: false, alt: true, shift: true, meta: false},
+    toggleConsole: {key: 'c', ctrl: false, alt: true, shift: true, meta: false},
+    dismissRuntimeError: {key: '0', ctrl: false, alt: true, shift: true, meta: false},
     toggleFullscreen: {key: 'enter', ctrl: false, alt: true, shift: true, meta: false},
     toggleVisualEdit: {key: 'v', ctrl: false, alt: true, shift: true, meta: false},
     toggleTheme: {key: 't', ctrl: false, alt: true, shift: true, meta: false},
+    tabHtml: {key: '1', ctrl: false, alt: true, shift: false, meta: false},
+    tabCss: {key: '2', ctrl: false, alt: true, shift: false, meta: false},
+    tabJs: {key: '3', ctrl: false, alt: true, shift: false, meta: false},
+    tabTs: {key: '4', ctrl: false, alt: true, shift: false, meta: false},
+    tabReact: {key: '5', ctrl: false, alt: true, shift: false, meta: false},
+    nextTab: {key: 'arrowright', ctrl: false, alt: true, shift: true, meta: false},
+    prevTab: {key: 'arrowleft', ctrl: false, alt: true, shift: true, meta: false},
     formatCode: {key: 'f', ctrl: false, alt: true, shift: true, meta: false},
     splitHtml: {key: 's', ctrl: false, alt: true, shift: true, meta: false},
     toggleLock: {key: 'l', ctrl: false, alt: true, shift: true, meta: false},
@@ -161,7 +315,7 @@ export function normalizeKeyFromEvent(event: {
   const keyCodeMatch = /^Key([A-Z])$/.exec(code);
   if (keyCodeMatch) return keyCodeMatch[1].toLowerCase();
 
-  const digitCodeMatch = /^Digit([0-9])$/.exec(code);
+  const digitCodeMatch = /^(?:Digit|Numpad)([0-9])$/.exec(code);
   if (digitCodeMatch) return digitCodeMatch[1];
 
   const fnCodeMatch = /^F([1-9]|1[0-2])$/.exec(code);
@@ -361,4 +515,33 @@ export function sanitizeShortcutMap(raw: unknown): ShortcutMap {
     }
   }
   return result;
+}
+
+export function normalizeShortcutSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export function matchesShortcutSearchQuery(
+  rawQuery: string,
+  texts: string[],
+  keys: string[]
+): boolean {
+  const normalizedQuery = normalizeShortcutSearchText(rawQuery);
+  if (!normalizedQuery) return true;
+
+  const tokens = normalizedQuery
+    .split(/[\s+]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  const combinedText = normalizeShortcutSearchText(texts.join(' '));
+  const combinedKeys = normalizeShortcutSearchText(keys.join(' '));
+  const combinedAll = `${combinedText} ${combinedKeys}`;
+
+  return tokens.every((token) => combinedAll.includes(token));
 }

@@ -32,14 +32,14 @@ export function AuthModal({
       aria-label="Entrar na sua conta"
     >
       <div
-        className={`fixed inset-0 bg-neutral-950/35 dark:bg-black/65 ${
+        className={`treks-glass-backdrop fixed inset-0 ${
           isClosing ? 'anim-backdrop-out' : 'anim-backdrop-in'
         }`}
         onClick={onClose}
       />
 
       <div
-        className={`relative z-10 w-full max-w-sm bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-xl p-5 sm:p-6 shadow-lg ${
+        className={`treks-glass-surface relative z-10 w-full max-w-sm border rounded-2xl p-5 sm:p-6 ${
           isClosing ? 'anim-modal-out' : 'anim-modal-in'
         }`}
       >
@@ -72,7 +72,6 @@ export function AuthModal({
           <button
             type="button"
             onClick={onClose}
-            data-tooltip="Cancelar login"
             className="inline-flex items-center justify-center h-9 sm:h-auto px-3.5 sm:py-2 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-all duration-150 active:scale-[0.97] cursor-pointer"
           >
             Cancelar
@@ -82,7 +81,6 @@ export function AuthModal({
             type="button"
             onClick={onSignIn}
             disabled={isSigningIn}
-            data-tooltip="Entrar com sua conta Google"
             className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-auto px-3 sm:px-4 sm:py-2 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 dark:bg-sky-500 dark:text-neutral-950 dark:hover:bg-sky-400 disabled:opacity-50 transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer"
           >
             <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

@@ -1424,20 +1424,205 @@ function extractDeclaredJsSymbols(js: string): string[] {
   return Array.from(symbols);
 }
 
+const TS_EXTRA_SUGGESTIONS: RawSuggestion[] = [
+  {label: 'interface', kind: 'snippet', detail: 'Definir interface TypeScript', insertText: 'interface $0 {\n  \n}', baseBoost: 26},
+  {label: 'type', kind: 'snippet', detail: 'Definir type alias TypeScript', insertText: 'type $0 = ', baseBoost: 25},
+  {label: 'enum', kind: 'snippet', detail: 'Definir enum TypeScript', insertText: 'enum $0 {\n  \n}', baseBoost: 18},
+  {label: 'string', kind: 'keyword', detail: 'Tipo texto TypeScript', insertText: 'string', baseBoost: 20},
+  {label: 'number', kind: 'keyword', detail: 'Tipo numérico TypeScript', insertText: 'number', baseBoost: 20},
+  {label: 'boolean', kind: 'keyword', detail: 'Tipo booleano TypeScript', insertText: 'boolean', baseBoost: 19},
+  {label: 'unknown', kind: 'keyword', detail: 'Tipo seguro desconhecido', insertText: 'unknown', baseBoost: 15},
+  {label: 'Record', kind: 'var', detail: 'Mapa tipado Record<K, V>', insertText: 'Record<$0, unknown>', baseBoost: 18},
+  {label: 'Partial', kind: 'var', detail: 'Torna propriedades opcionais', insertText: 'Partial<$0>', baseBoost: 16},
+  {label: 'HTMLElement', kind: 'var', detail: 'Elemento DOM tipado', insertText: 'HTMLElement', baseBoost: 17},
+  {label: 'as const', kind: 'keyword', detail: 'Asserção literal imutável', insertText: 'as const', baseBoost: 15},
+  {label: 'import', kind: 'snippet', detail: 'Importar módulo ES', insertText: "import { $0 } from '';", baseBoost: 22},
+  {label: 'export', kind: 'keyword', detail: 'Exportar símbolo', insertText: 'export ', baseBoost: 19},
+];
+
+const REACT_EXTRA_SUGGESTIONS: RawSuggestion[] = [
+  {
+    label: 'component',
+    kind: 'snippet',
+    detail: 'Componente funcional React (export default)',
+    insertText: 'export default function App() {\n  return (\n    <div>\n      $0\n    </div>\n  );\n}',
+    baseBoost: 28,
+  },
+  {
+    label: 'import React + Motion',
+    kind: 'snippet',
+    detail: 'Importar hooks React e Framer Motion',
+    insertText: "import { useState } from 'react';\nimport { motion, AnimatePresence } from 'motion/react';\n$0",
+    baseBoost: 27,
+  },
+  {
+    label: 'useState',
+    kind: 'fn',
+    detail: 'Hook de estado React',
+    insertText: 'const [$0, setState] = useState();',
+    baseBoost: 26,
+  },
+  {
+    label: 'useEffect',
+    kind: 'fn',
+    detail: 'Hook de efeito colateral React',
+    insertText: 'useEffect(() => {\n  $0\n}, []);',
+    baseBoost: 25,
+  },
+  {
+    label: 'useRef',
+    kind: 'fn',
+    detail: 'Hook de referência DOM/valor',
+    insertText: 'const ref = useRef<$0 | null>(null);',
+    baseBoost: 22,
+  },
+  {
+    label: 'useMemo',
+    kind: 'fn',
+    detail: 'Memorizar cálculo derivado',
+    insertText: 'useMemo(() => $0, [])',
+    baseBoost: 18,
+  },
+  {
+    label: 'useCallback',
+    kind: 'fn',
+    detail: 'Memorizar função callback',
+    insertText: 'useCallback(($0) => {\n  \n}, [])',
+    baseBoost: 18,
+  },
+  {
+    label: 'motion.div',
+    kind: 'snippet',
+    detail: 'Elemento animado Motion / Framer Motion',
+    insertText: '<motion.div\n  initial={{ opacity: 0, y: 16 }}\n  animate={{ opacity: 1, y: 0 }}\n  transition={{ duration: 0.4 }}\n>\n  $0\n</motion.div>',
+    baseBoost: 27,
+  },
+  {
+    label: 'AnimatePresence',
+    kind: 'snippet',
+    detail: 'Animar entrada e saída de componentes',
+    insertText: '<AnimatePresence mode="wait">\n  $0\n</AnimatePresence>',
+    baseBoost: 23,
+  },
+  {
+    label: 'useScroll',
+    kind: 'fn',
+    detail: 'Hook de progresso de rolagem (motion/react)',
+    insertText: 'const { scrollYProgress } = useScroll();$0',
+    baseBoost: 19,
+  },
+  {
+    label: 'useTransform',
+    kind: 'fn',
+    detail: 'Mapear MotionValue entre intervalos',
+    insertText: 'useTransform($0, [0, 1], [0, 100])',
+    baseBoost: 18,
+  },
+  {
+    label: 'useSpring',
+    kind: 'fn',
+    detail: 'Animação física com mola',
+    insertText: 'useSpring($0, { stiffness: 260, damping: 24 })',
+    baseBoost: 18,
+  },
+  {
+    label: 'createRoot',
+    kind: 'fn',
+    detail: 'Montar aplicação React manualmente',
+    insertText: "createRoot(document.getElementById('root')!).render(<App />);$0",
+    baseBoost: 16,
+  },
+  {
+    label: 'ReactNode',
+    kind: 'var',
+    detail: 'Tipo de filhos React',
+    insertText: 'ReactNode',
+    baseBoost: 15,
+  },
+];
+
+const REACT_JSX_ATTR_SUGGESTIONS: RawSuggestion[] = [
+  {label: 'className', kind: 'attr', detail: 'Classes CSS do elemento JSX', insertText: 'className="$0"', baseBoost: 26},
+  {label: 'initial', kind: 'attr', detail: 'Estado inicial da animação (Motion)', insertText: 'initial={{ opacity: 0$0 }}', baseBoost: 25},
+  {label: 'animate', kind: 'attr', detail: 'Estado animado alvo (Motion)', insertText: 'animate={{ opacity: 1$0 }}', baseBoost: 25},
+  {label: 'exit', kind: 'attr', detail: 'Estado ao desmontar (AnimatePresence)', insertText: 'exit={{ opacity: 0$0 }}', baseBoost: 22},
+  {label: 'whileHover', kind: 'attr', detail: 'Animação ao passar o mouse', insertText: 'whileHover={{ scale: 1.04$0 }}', baseBoost: 23},
+  {label: 'whileTap', kind: 'attr', detail: 'Animação ao clicar', insertText: 'whileTap={{ scale: 0.96$0 }}', baseBoost: 22},
+  {label: 'whileInView', kind: 'attr', detail: 'Animar ao entrar na tela', insertText: 'whileInView={{ opacity: 1, y: 0$0 }}', baseBoost: 21},
+  {label: 'viewport', kind: 'attr', detail: 'Configuração de viewport (once: true)', insertText: 'viewport={{ once: true$0 }}', baseBoost: 18},
+  {label: 'transition', kind: 'attr', detail: 'Duração, delay ou mola da transição', insertText: 'transition={{ duration: 0.35$0 }}', baseBoost: 24},
+  {label: 'layout', kind: 'attr', detail: 'Animação automática de layout (Motion)', insertText: 'layout', baseBoost: 20},
+  {label: 'layoutId', kind: 'attr', detail: 'Transição compartilhada entre elementos', insertText: 'layoutId="$0"', baseBoost: 18},
+  {label: 'variants', kind: 'attr', detail: 'Objeto de variantes de animação', insertText: 'variants={$0}', baseBoost: 18},
+  {label: 'onClick', kind: 'attr', detail: 'Evento de clique JSX', insertText: 'onClick={() => $0}', baseBoost: 24},
+  {label: 'onChange', kind: 'attr', detail: 'Evento de mudança JSX', insertText: 'onChange={(e) => $0}', baseBoost: 21},
+  {label: 'onSubmit', kind: 'attr', detail: 'Evento de envio de formulário', insertText: 'onSubmit={(e) => {\n  e.preventDefault();\n  $0\n}}', baseBoost: 19},
+  {label: 'style', kind: 'attr', detail: 'Estilos inline JSX (objeto)', insertText: 'style={{ $0 }}', baseBoost: 20},
+  {label: 'key', kind: 'attr', detail: 'Chave única em listas React', insertText: 'key={$0}', baseBoost: 22},
+  {label: 'ref', kind: 'attr', detail: 'Referência useRef', insertText: 'ref={$0}', baseBoost: 18},
+];
+
+const EXTRA_MEMBER_MAP: Record<string, RawSuggestion[]> = {
+  motion: [
+    {label: 'div', kind: 'tag', detail: 'Contêiner <div> animado', insertText: 'div', baseBoost: 28},
+    {label: 'button', kind: 'tag', detail: 'Botão animado', insertText: 'button', baseBoost: 24},
+    {label: 'section', kind: 'tag', detail: 'Seção animada', insertText: 'section', baseBoost: 22},
+    {label: 'span', kind: 'tag', detail: 'Span animado', insertText: 'span', baseBoost: 20},
+    {label: 'h1', kind: 'tag', detail: 'Título animado', insertText: 'h1', baseBoost: 19},
+    {label: 'p', kind: 'tag', detail: 'Parágrafo animado', insertText: 'p', baseBoost: 19},
+    {label: 'ul', kind: 'tag', detail: 'Lista animada', insertText: 'ul', baseBoost: 17},
+    {label: 'li', kind: 'tag', detail: 'Item de lista animado', insertText: 'li', baseBoost: 18},
+    {label: 'article', kind: 'tag', detail: 'Cartão/artigo animado', insertText: 'article', baseBoost: 17},
+    {label: 'img', kind: 'tag', detail: 'Imagem animada', insertText: 'img', baseBoost: 17},
+    {label: 'svg', kind: 'tag', detail: 'SVG animado', insertText: 'svg', baseBoost: 16},
+    {label: 'path', kind: 'tag', detail: 'Path SVG animado', insertText: 'path', baseBoost: 16},
+  ],
+  React: [
+    {label: 'useState', kind: 'fn', detail: 'Estado local do componente', insertText: 'useState($0)', baseBoost: 26},
+    {label: 'useEffect', kind: 'fn', detail: 'Efeito após renderização', insertText: 'useEffect(() => {\n  $0\n}, []);', baseBoost: 24},
+    {label: 'useRef', kind: 'fn', detail: 'Referência mutável', insertText: 'useRef($0)', baseBoost: 20},
+    {label: 'useMemo', kind: 'fn', detail: 'Valor memorizado', insertText: 'useMemo(() => $0, [])', baseBoost: 18},
+    {label: 'Fragment', kind: 'var', detail: 'Agrupador sem nó extra no DOM', insertText: 'Fragment', baseBoost: 16},
+  ],
+};
+
 function getJsSuggestions(
   code: string,
   cursorPos: number,
   htmlCode: string,
   manual: boolean,
-  portugueseMode: boolean
+  portugueseMode: boolean,
+  variant: 'js' | 'ts' | 'react' = 'js'
 ): AutocompleteResult | null {
   const before = code.slice(0, cursorPos);
   const lineStart = before.lastIndexOf('\n') + 1;
   const lineBefore = before.slice(lineStart);
+  const isTs = variant === 'ts' || variant === 'react';
+  const isReact = variant === 'react';
+  const effectivePortuguese = variant === 'js' && portugueseMode;
 
   // Ignore inside // line comment
   if (/\/\/[^\n]*$/.test(lineBefore)) {
     return null;
+  }
+
+  // JSX attribute completions inside <Tag ... >
+  if (isReact) {
+    const insideJsxTagMatch = before.match(/<[a-zA-Z_$][a-zA-Z0-9_.:-]*\s+[^<>]*$/);
+    if (insideJsxTagMatch && !/\{[^}]*$/.test(insideJsxTagMatch[0])) {
+      const attrMatch = lineBefore.match(/\s([a-zA-Z0-9_-]*)$/);
+      if (attrMatch) {
+        const query = attrMatch[1];
+        if (query.length >= 1 || manual) {
+          return rankSuggestions(
+            REACT_JSX_ATTR_SUGGESTIONS,
+            query,
+            cursorPos - query.length,
+            cursorPos
+          );
+        }
+      }
+    }
   }
 
   // 1) HTML ID completion inside getElementById/obterPorId or querySelector/selecionar('#...')
@@ -1446,7 +1631,7 @@ function getJsSuggestions(
   );
   if (domIdMatch) {
     const query = domIdMatch[1];
-    const htmlIds = Array.from(extractHtmlIds(htmlCode, portugueseMode));
+    const htmlIds = Array.from(extractHtmlIds(htmlCode, effectivePortuguese));
     if (htmlIds.length > 0) {
       const candidates: RawSuggestion[] = htmlIds.map((id) => ({
         label: id,
@@ -1465,19 +1650,21 @@ function getJsSuggestions(
     return null;
   }
 
-  // 2) Member completion after `.` (e.g. `document.qu` or `documento.sel`)
+  // 2) Member completion after `.` (e.g. `document.qu` or `motion.div`)
   const memberMatch = lineBefore.match(
     /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)\s*\.\s*([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)?$/
   );
   if (memberMatch) {
     const rawReceiver = memberMatch[1];
-    const resolvedReceiver = portugueseMode
+    const resolvedReceiver = effectivePortuguese
       ? resolvePtJsReceiverToEnglish(rawReceiver)
       : rawReceiver;
     const query = memberMatch[2] ?? '';
     const replaceStart = cursorPos - query.length;
-    const mapped = JS_MEMBER_MAP[resolvedReceiver];
-    const ptMapped = portugueseMode
+    const mapped =
+      (isReact ? EXTRA_MEMBER_MAP[resolvedReceiver] : undefined) ??
+      JS_MEMBER_MAP[resolvedReceiver];
+    const ptMapped = effectivePortuguese
       ? (PT_JS_MEMBER_SEEDS_BY_RECEIVER[resolvedReceiver] ?? []).map((s) => ({
           label: s.label,
           kind: 'method' as const,
@@ -1486,7 +1673,7 @@ function getJsSuggestions(
           baseBoost: (s.boost ?? 18) + 4,
         }))
       : [];
-    const ptGeneric = portugueseMode
+    const ptGeneric = effectivePortuguese
       ? PT_JS_GENERIC_MEMBER_SEEDS.map((s) => ({
           label: s.label,
           kind: 'method' as const,
@@ -1506,7 +1693,7 @@ function getJsSuggestions(
 
   // 3) Identifier / keyword / snippet completion
   const identMatch = lineBefore.match(
-    /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$]*)$/
+    /([a-zA-Z\u00C0-\u024F_$][a-zA-Z\u00C0-\u024F0-9_$.]*)$/
   );
   const query = identMatch ? identMatch[1] : '';
   if (!manual && query.length < 2) {
@@ -1524,7 +1711,7 @@ function getJsSuggestions(
       baseBoost: 18,
     }));
 
-  const ptTopLevel: RawSuggestion[] = portugueseMode
+  const ptTopLevel: RawSuggestion[] = effectivePortuguese
     ? PT_JS_TOP_LEVEL_SEEDS.map((s) => ({
         label: s.label,
         kind:
@@ -1542,7 +1729,13 @@ function getJsSuggestions(
     : [];
 
   return rankSuggestions(
-    [...localCandidates, ...ptTopLevel, ...JS_TOP_LEVEL],
+    [
+      ...localCandidates,
+      ...(isReact ? REACT_EXTRA_SUGGESTIONS : []),
+      ...(isTs ? TS_EXTRA_SUGGESTIONS : []),
+      ...ptTopLevel,
+      ...JS_TOP_LEVEL,
+    ],
     query,
     cursorPos - query.length,
     cursorPos
@@ -1565,7 +1758,13 @@ export function getAutocompleteSuggestions(
   if (tab === 'css') {
     return getCssSuggestions(code, cursorPos, htmlCode, manual, portugueseMode);
   }
-  return getJsSuggestions(code, cursorPos, htmlCode, manual, portugueseMode);
+  if (tab === 'ts') {
+    return getJsSuggestions(code, cursorPos, htmlCode, manual, false, 'ts');
+  }
+  if (tab === 'react') {
+    return getJsSuggestions(code, cursorPos, htmlCode, manual, false, 'react');
+  }
+  return getJsSuggestions(code, cursorPos, htmlCode, manual, portugueseMode, 'js');
 }
 
 export function applyAutocompleteInsertion(
